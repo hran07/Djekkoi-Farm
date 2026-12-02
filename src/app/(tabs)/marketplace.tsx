@@ -48,7 +48,6 @@ function parseProduct(docSnap: QueryDocumentSnapshot): MarketplaceProduct {
     id: docSnap.id,
     userId: d.userId,
     sellerName: d.sellerName || 'Peternak Djekkoi',
-    sellerEmail: d.sellerEmail || '',
     varietas: d.varietas || '',
     asal: d.asal || '',
     jumlah: Number(d.jumlah) || 1,
@@ -56,7 +55,6 @@ function parseProduct(docSnap: QueryDocumentSnapshot): MarketplaceProduct {
     grade: d.grade || 'A',
     kelamin: d.kelamin || 'Belum diketahui',
     kondisi: d.kondisi || 'Sehat',
-    hargaBeli: Number(d.hargaBeli) || 0,
     hargaJual: Number(d.hargaJual) || 0,
     kolamId: d.kolamId || '',
     kolamName: d.kolamName || '',
@@ -390,9 +388,12 @@ export default function MarketplaceScreen() {
 
   // ─── Inisialisasi awal (Hanya fetch saat layar aktif) ──────────────
   useEffect(() => {
-    fetchFirstPage(sortOption, { silent: false });
+    const initTimer = setTimeout(() => {
+      fetchFirstPage(sortOption, { silent: false });
+    }, 0);
 
     return () => {
+      clearTimeout(initTimer);
       if (activeTimerRef.current) {
         clearTimeout(activeTimerRef.current);
       }
@@ -786,7 +787,7 @@ export default function MarketplaceScreen() {
             Tidak ada ikan yang cocok
           </Text>
           <Text style={[styles.emptyDesc, { color: theme.muted }]}>
-            Tidak ditemukan ikan dengan kata kunci "{searchText}".
+            Tidak ditemukan ikan dengan kata kunci &quot;{searchText}&quot;.
           </Text>
           <Button variant="default" onPress={() => setSearchText('')}>
             Reset Filter

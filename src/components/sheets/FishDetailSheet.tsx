@@ -7,7 +7,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { FontNames } from '@/constants/theme';
 import { Fish, MarketplaceProduct } from '@/lib/types';
 import { fdate, rp } from '@/lib/format';
-import { getConversationId, getOrCreateConversation } from '@/lib/chat';
+import { getConversationId } from '@/lib/chat';
 import { formatDistance, getCurrentCoords, haversineMeters, openDirectionsInMaps } from '@/lib/location';
 import { useGeofence } from '@/hooks/useGeofence';
 import { Badge, BadgeType } from '../Badge';
@@ -21,7 +21,7 @@ import { doc, getDocFromServer } from 'firebase/firestore';
 import { useAutoReconnect, checkIsDeviceOnline } from '@/hooks/useAutoReconnect';
 
 interface FishDetailSheetProps {
-  fish: Fish;
+  fish: Fish | MarketplaceProduct;
 }
 
 const DETAIL_TIMEOUT_MS = 10000;
@@ -79,13 +79,13 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
   const theme = useTheme();
   const router = useRouter();
   const { user, profile } = useAuth();
-  const { getPondName, openSheet, toggleDisplay, closeSheet, showToast } =
+  const { state, getPondName, openSheet, toggleDisplay, closeSheet, showToast } =
     useStore();
 
   const isMarketplaceItem = Boolean(
     initialFish && (initialFish as MarketplaceProduct).sellerName !== undefined
   );
-  const [fish, setFish] = useState<Fish>(initialFish);
+  const [fish, setFish] = useState<Fish | MarketplaceProduct>(initialFish);
   const [fetchState, setFetchState] = useState<'loading' | 'done' | 'error'>(
     isMarketplaceItem ? 'loading' : 'done'
   );
@@ -163,13 +163,11 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
               ...initialFish,
               jumlah: Number(d.jumlah) || initialFish.jumlah,
               hargaJual: Number(d.hargaJual) || initialFish.hargaJual,
-              hargaBeli: Number(d.hargaBeli) || initialFish.hargaBeli,
               kondisi: d.kondisi || initialFish.kondisi,
               catatan: d.catatan || initialFish.catatan,
               display: d.display ?? initialFish.display,
               updatedAt: d.updatedAt,
               sellerName: d.sellerName,
-              sellerEmail: d.sellerEmail,
               kolamName: d.kolamName,
               storeName: d.storeName,
               storeLat: typeof d.storeLat === 'number' ? d.storeLat : undefined,
@@ -352,23 +350,11 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
 
   const handleChatSeller = useCallback(() => {
     if (!user || !mktProduct || isOwner || !sellerId) return;
-    const conversationId = getConversationId(user.uid, sellerId, mktProduct.id);
+    const conversationId = getConversationId(user.uid, sellerId);
     const sName = mktProduct.sellerName || 'Peternak';
     const myName = profile?.name || user.displayName || 'Pembeli';
 
     closeSheet();
-
-    // Inisialisasi percakapan dengan nama kedua belah pihak
-    getOrCreateConversation({
-      currentUserId: user.uid,
-      currentUserName: myName,
-      sellerId,
-      sellerName: sName,
-      productId: mktProduct.id,
-      productName: mktProduct.varietas,
-    }).catch((err) => {
-      console.warn('[FishDetailSheet] getOrCreateConversation prefetch warning:', err);
-    });
 
     router.push({
       pathname: '/chat/[conversationId]',
@@ -393,7 +379,12 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
     return null;
   }
 
-  const margin = (fish.hargaJual || 0) - (fish.hargaBeli || 0);
+  const ownerStockFish = isOwner
+    ? state.fish.find((f) => f.id === fish.id)
+    : undefined;
+  const hargaBeliOwner =
+    ownerStockFish?.hargaBeli ?? ('hargaBeli' in fish ? fish.hargaBeli : 0);
+  const margin = (fish.hargaJual || 0) - (hargaBeliOwner || 0);
 
   // ── Loading state (Skeleton Detail) ────────────────────────
   if (fetchState === 'loading') {
@@ -438,7 +429,7 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
     { label: 'Kolam', value: mktProduct.kolamName || getPondName(fish.kolamId) },
     ...(isOwner
       ? [
-          { label: 'Harga beli', value: rp(fish.hargaBeli) },
+          { label: 'Harga beli', value: rp(hargaBeliOwner) },
           { label: 'Harga jual', value: rp(fish.hargaJual) },
           { label: 'Margin per ekor', value: rp(margin) },
         ]
@@ -448,7 +439,6 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
             label: 'Peternak / Penjual',
             value: mktProduct.sellerName || 'Peternak Djekkoi',
           },
-          { label: 'Email Kontak', value: mktProduct.sellerEmail || '-' },
         ]),
     {
       label: 'Marketplace',

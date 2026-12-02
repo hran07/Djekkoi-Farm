@@ -14,10 +14,12 @@ export default function DashboardScreen() {
   const insets = useSafeAreaInsets();
   const { state, periodFilter, setPeriodFilter, getPondName, refresh } = useStore();
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const onRefresh = useCallback(async () => {
     setIsRefreshing(true);
     await refresh();
+    setNowMs(Date.now());
     setIsRefreshing(false);
   }, [refresh]);
 
@@ -26,7 +28,7 @@ export default function DashboardScreen() {
   // Filter history by period
   const inPeriod = (ts: string) => {
     if (periodFilter === 0) return true;
-    const diff = Date.now() - new Date(ts).getTime();
+    const diff = nowMs - new Date(ts).getTime();
     return diff <= periodFilter * DAY_MS;
   };
 

@@ -90,39 +90,95 @@ export async function getCurrentCoords(highAccuracy: boolean = false): Promise<L
   }
 }
 
+const GEOCODE_TIMEOUT_MS = 8000;
+const NOMINATIM_HEADERS = {
+  'User-Agent': 'DjekkoiFarm/1.0 gibranassagaf07@gmail.com',
+};
+
+async function fetchWithTimeout(
+  url: string,
+  options: RequestInit = {},
+  timeoutMs: number = GEOCODE_TIMEOUT_MS
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function formatIndonesianAddress(parts: (string | undefined | null)[]): string {
+  const clean = parts.map((p) => (p ? p.trim() : '')).filter((p) => p.length > 0);
+  return clean.length > 0 ? clean.join(', ') : 'Alamat tidak ditemukan';
+}
+
 /**
  * Reverse geocoding: mengubah koordinat (lat, lng) menjadi alamat teks terbaca.
+ * Mencoba Expo reverseGeocodeAsync terlebih dahulu, lalu fallback ke Nominatim.
  */
 export async function reverseGeocode(lat: number, lng: number): Promise<string> {
   try {
     const results = await Location.reverseGeocodeAsync({ latitude: lat, longitude: lng });
-    if (!results || results.length === 0) {
+    if (results && results.length > 0) {
+      const first = results[0];
+      const street = [first.street, first.streetNumber].filter(Boolean).join(' ');
+      const formatted = formatIndonesianAddress([
+        street || (first.name && first.name !== street ? first.name : ''),
+        first.district ? `Kec. ${first.district}` : '',
+        first.city || first.subregion || '',
+        first.region || '',
+        first.postalCode || '',
+      ]);
+      if (formatted !== 'Alamat tidak ditemukan') {
+        return formatted;
+      }
+    }
+  } catch (err) {
+    console.warn('[location] Expo reverseGeocodeAsync gagal, mencoba Nominatim:', err);
+  }
+
+  try {
+    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&accept-language=id&lat=${encodeURIComponent(String(lat))}&lon=${encodeURIComponent(String(lng))}`;
+    const res = await fetchWithTimeout(url, { headers: NOMINATIM_HEADERS });
+    if (!res.ok) {
+      console.warn(`[location] Nominatim reverseGeocode HTTP ${res.status}`);
       return 'Alamat tidak ditemukan';
     }
-
-    const first = results[0];
-    const parts: string[] = [];
-
-    // Format susunan alamat ramah pengguna Indonesia
-    const street = [first.street, first.streetNumber].filter(Boolean).join(' ');
-    if (street) parts.push(street);
-    else if (first.name && first.name !== street) parts.push(first.name);
-
-    if (first.district) parts.push(`Kec. ${first.district}`);
-    if (first.city || first.subregion) parts.push(first.city || first.subregion || '');
-    if (first.region) parts.push(first.region);
-    if (first.postalCode) parts.push(first.postalCode);
-
-    const cleanParts = parts.filter((p) => p && p.trim().length > 0);
-    return cleanParts.length > 0 ? cleanParts.join(', ') : 'Alamat tidak ditemukan';
+    const data = await res.json();
+    const addr = data?.address;
+    if (addr && typeof addr === 'object') {
+      const street = [addr.road || addr.pedestrian || addr.footway, addr.house_number]
+        .filter(Boolean)
+        .join(' ');
+      const district = addr.city_district || addr.suburb || addr.district || '';
+      const city = addr.city || addr.town || addr.municipality || addr.county || addr.regency || '';
+      const formatted = formatIndonesianAddress([
+        street,
+        district ? `Kec. ${district}` : '',
+        city,
+        addr.state || '',
+        addr.postcode || '',
+      ]);
+      if (formatted !== 'Alamat tidak ditemukan') {
+        return formatted;
+      }
+    }
+    if (typeof data?.display_name === 'string' && data.display_name.trim()) {
+      return data.display_name.trim();
+    }
+    return 'Alamat tidak ditemukan';
   } catch (err) {
-    console.warn('Gagal reverse geocoding:', err);
+    console.warn('[location] Gagal reverse geocoding via Nominatim:', err);
     return 'Alamat tidak ditemukan';
   }
 }
 
 /**
  * Geocoding: mencari koordinat dari teks alamat/nama lokasi.
+ * Urutan: Expo geocodeAsync -> Nominatim -> Photon.
+ * Mengembalikan null bila lokasi tidak ditemukan; melempar Error bila semua layanan tidak dapat dijangkau.
  */
 export async function geocodeAddress(text: string): Promise<{ lat: number; lng: number } | null> {
   const query = text.trim();
@@ -136,10 +192,55 @@ export async function geocodeAddress(text: string): Promise<{ lat: number; lng: 
         lng: results[0].longitude,
       };
     }
+  } catch (err) {
+    console.warn('[location] Expo geocodeAsync gagal, mencoba Nominatim:', err);
+  }
+
+  // Fallback 1: Nominatim OpenStreetMap
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=id&accept-language=id&q=${encodeURIComponent(query)}`;
+    const res = await fetchWithTimeout(url, { headers: NOMINATIM_HEADERS });
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data) && data.length > 0) {
+        const lat = Number(data[0].lat);
+        const lng = Number(data[0].lon);
+        if (Number.isFinite(lat) && Number.isFinite(lng)) {
+          return { lat, lng };
+        }
+      }
+      return null;
+    }
+    console.warn(`[location] Nominatim search HTTP ${res.status}, mencoba Photon`);
+  } catch (err) {
+    console.warn('[location] Nominatim search gagal, mencoba Photon:', err);
+  }
+
+  // Fallback 2: Photon Komoot
+  try {
+    const url = `https://photon.komoot.io/api/?limit=1&lang=en&q=${encodeURIComponent(query)}`;
+    const res = await fetchWithTimeout(url);
+    if (!res.ok) {
+      console.warn(`[location] Photon search HTTP ${res.status}`);
+      throw new Error(
+        'Layanan pencarian lokasi tidak bisa dijangkau. Periksa koneksi internet lalu coba lagi.'
+      );
+    }
+    const data = await res.json();
+    const coords = data?.features?.[0]?.geometry?.coordinates;
+    if (Array.isArray(coords) && coords.length >= 2) {
+      const lng = Number(coords[0]);
+      const lat = Number(coords[1]);
+      if (Number.isFinite(lat) && Number.isFinite(lng)) {
+        return { lat, lng };
+      }
+    }
     return null;
   } catch (err) {
-    console.warn('Gagal geocode address:', err);
-    return null;
+    console.warn('[location] Photon search gagal:', err);
+    throw new Error(
+      'Layanan pencarian lokasi tidak bisa dijangkau. Periksa koneksi internet lalu coba lagi.'
+    );
   }
 }
 

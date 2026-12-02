@@ -2,6 +2,8 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromServer,
+  getDocsFromServer,
   setDoc,
   writeBatch,
   query,
@@ -14,17 +16,12 @@ import { db } from './firebase';
 import { Conversation, ChatMessage } from './types';
 
 /**
- * Menghasilkan ID percakapan deterministik dari dua UID pengguna dan ID produk.
- * UID diurutkan secara alfabetis agar percakapan antara dua pengguna untuk produk yang sama
- * selalu menghasilkan ID yang identik tanpa memandang siapa yang memulai percakapan.
+ * Menghasilkan ID percakapan deterministik dari dua UID pengguna (satu percakapan per pasangan user).
+ * UID diurutkan secara alfabetis agar kedua belah pihak selalu mendapat ID yang identik.
  */
-export function getConversationId(
-  uidA: string,
-  uidB: string,
-  productId: string
-): string {
+export function getConversationId(uidA: string, uidB: string): string {
   const sortedUids = [uidA, uidB].sort();
-  return `${sortedUids[0]}_${sortedUids[1]}_${productId}`;
+  return `${sortedUids[0]}_${sortedUids[1]}`;
 }
 
 export interface GetOrCreateConversationParams {
@@ -53,9 +50,32 @@ function timestampToISO(val: any): string {
   return new Date().toISOString();
 }
 
+function mapConversationDoc(
+  id: string,
+  data: Record<string, any>,
+  fallbackParticipants: [string, string],
+  fallbackProductId: string,
+  fallbackProductName: string
+): Conversation {
+  return {
+    id,
+    participants: (data.participants || fallbackParticipants) as [string, string],
+    participantNames: (data.participantNames || {}) as Record<string, string>,
+    productId: data.productId || fallbackProductId,
+    productName: data.productName || fallbackProductName || 'Ikan Koi',
+    lastMessage: data.lastMessage || undefined,
+    lastMessageAt: data.lastMessageAt ? timestampToISO(data.lastMessageAt) : undefined,
+    lastSenderId: data.lastSenderId || undefined,
+    createdAt: timestampToISO(data.createdAt),
+  };
+}
+
 /**
- * Mengambil percakapan yang sudah ada berdasarkan ID deterministik,
- * atau membuat dokumen percakapan baru di Firestore jika belum pernah dibuat.
+ * Mengambil percakapan per pasangan user:
+ * 1. Cek dokumen pasangan `{uidA}_{uidB}` lewat getDocFromServer (jika offline, lempar error).
+ * 2. Jika belum ada, cari percakapan legacy di koleksi `conversations` yang memuat kedua peserta,
+ *    pilih yang `lastMessageAt` terbaru.
+ * 3. Jika belum ada keduanya, buat dokumen pasangan baru.
  */
 export async function getOrCreateConversation(
   params: GetOrCreateConversationParams
@@ -77,26 +97,53 @@ export async function getOrCreateConversation(
     throw new Error('ID produk wajib diisi');
   }
 
-  const conversationId = getConversationId(currentUserId, sellerId, productId);
+  const conversationId = getConversationId(currentUserId, sellerId);
   const convRef = doc(db, 'conversations', conversationId);
-  const convSnap = await getDoc(convRef);
+  const convSnap = await getDocFromServer(convRef);
 
   if (convSnap.exists()) {
     const data = convSnap.data({ serverTimestamps: 'estimate' });
-    return {
-      id: convSnap.id,
-      participants: (data.participants || [currentUserId, sellerId]) as [string, string],
-      participantNames: (data.participantNames || {}) as Record<string, string>,
-      productId: data.productId || productId,
-      productName: data.productName || productName || 'Ikan Koi',
-      lastMessage: data.lastMessage || undefined,
-      lastMessageAt: data.lastMessageAt ? timestampToISO(data.lastMessageAt) : undefined,
-      lastSenderId: data.lastSenderId || undefined,
-      createdAt: timestampToISO(data.createdAt),
-    };
+    return mapConversationDoc(
+      convSnap.id,
+      data,
+      [currentUserId, sellerId],
+      productId,
+      productName
+    );
   }
 
-  // Percakapan baru
+  // Cari percakapan lama (format ID legacy yang masih menyertakan productId)
+  const legacyQuery = query(
+    collection(db, 'conversations'),
+    where('participants', 'array-contains', currentUserId)
+  );
+  const legacySnap = await getDocsFromServer(legacyQuery);
+  const legacyMatches: Conversation[] = [];
+  legacySnap.forEach((d) => {
+    const data = d.data({ serverTimestamps: 'estimate' });
+    if (Array.isArray(data.participants) && data.participants.includes(sellerId)) {
+      legacyMatches.push(
+        mapConversationDoc(
+          d.id,
+          data,
+          [currentUserId, sellerId],
+          productId,
+          productName
+        )
+      );
+    }
+  });
+
+  if (legacyMatches.length > 0) {
+    legacyMatches.sort((a, b) => {
+      const timeA = a.lastMessageAt ? new Date(a.lastMessageAt).getTime() : new Date(a.createdAt).getTime();
+      const timeB = b.lastMessageAt ? new Date(b.lastMessageAt).getTime() : new Date(b.createdAt).getTime();
+      return timeB - timeA;
+    });
+    return legacyMatches[0];
+  }
+
+  // Percakapan baru per pasangan user
   const participants = [currentUserId, sellerId].sort() as [string, string];
   const participantNames: Record<string, string> = {
     [currentUserId]: currentUserName?.trim() || 'Pembeli',

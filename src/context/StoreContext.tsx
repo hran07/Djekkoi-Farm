@@ -1,13 +1,26 @@
 import { useAuth } from "@/context/AuthContext";
 import { db } from "@/lib/firebase";
 import { fLabel, uid } from "@/lib/format";
-import { AppState, Fish, HistoryEntry, Pond, SaleInfo } from "@/lib/types";
 import {
+  AppState,
+  Fish,
+  HistoryEntry,
+  Pond,
+  SaleInfo,
+  StoreLocation,
+} from "@/lib/types";
+import { User } from "firebase/auth";
+import {
+  collection,
   deleteDoc,
+  deleteField,
   doc,
   getDocFromServer,
+  getDocsFromServer,
   onSnapshot,
+  query,
   setDoc,
+  where,
 } from "firebase/firestore";
 import React, {
   createContext,
@@ -99,6 +112,75 @@ const initialAppState: AppState = {
   varietyHistory: [],
 };
 
+const CACHE_ONLY_LOAD_TIMEOUT_MS = 8000;
+
+/**
+ * Membangun payload dokumen publik `marketplace_products/{fish.id}` tanpa data sensitif
+ * (menghapus `sellerEmail` dan `hargaBeli` lewat deleteField agar dokumen lama ikut bersih).
+ */
+function buildMarketplaceDoc(
+  fish: Fish,
+  pondName: string,
+  authUser: User,
+  store?: StoreLocation,
+) {
+  const sellerName =
+    authUser.displayName ||
+    authUser.email?.split("@")[0] ||
+    "Peternak Djekkoi";
+  const storeFields = store
+    ? {
+        storeName: store.name,
+        storeLat: store.lat,
+        storeLng: store.lng,
+        storeAddress: store.address,
+      }
+    : {};
+
+  return {
+    id: fish.id,
+    userId: authUser.uid,
+    sellerName,
+    sellerEmail: deleteField(),
+    varietas: fish.varietas,
+    asal: fish.asal,
+    jumlah: fish.jumlah,
+    ukuran: fish.ukuran,
+    grade: fish.grade,
+    kelamin: fish.kelamin,
+    kondisi: fish.kondisi,
+    hargaBeli: deleteField(),
+    hargaJual: fish.hargaJual,
+    kolamId: fish.kolamId,
+    kolamName: pondName,
+    catatan: fish.catatan,
+    display: true,
+    foto: fish.foto,
+    tgl: fish.tgl,
+    updatedAt: new Date().toISOString(),
+    ...storeFields,
+  };
+}
+
+/**
+ * Menghapus dokumen dari `marketplace_products` dengan 1 kali retry jika gagal.
+ */
+async function removeFromMarketplace(id: string): Promise<void> {
+  const mktRef = doc(db, "marketplace_products", id);
+  try {
+    await deleteDoc(mktRef);
+  } catch (firstErr) {
+    try {
+      await deleteDoc(mktRef);
+    } catch (retryErr) {
+      console.warn(
+        `[StoreContext] Gagal menghapus dokumen marketplace_products/${id} setelah retry:`,
+        retryErr ?? firstErr,
+      );
+    }
+  }
+}
+
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
@@ -108,6 +190,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
     profileRef.current = profile;
   }, [profile]);
   const [state, setState] = useState<AppState>(initialAppState);
+  const stateRef = useRef<AppState>(initialAppState);
+  const writeQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const hasServerDataRef = useRef(false);
+  const lastReconciledUpdatedAtRef = useRef<string | null>(null);
   const [isLoaded, setIsLoaded] = useState(false);
 
   // UI filters
@@ -130,6 +216,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   const clearStore = useCallback(() => {
+    stateRef.current = initialAppState;
+    hasServerDataRef.current = false;
+    lastReconciledUpdatedAtRef.current = null;
     setState(initialAppState);
     setIsLoaded(false);
     setSearchQuery("");
@@ -170,11 +259,56 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
       setActiveSheet(null);
     }, 0);
 
+    let cacheTimeout: ReturnType<typeof setTimeout> | null = null;
+    const clearCacheTimeout = () => {
+      if (cacheTimeout) {
+        clearTimeout(cacheTimeout);
+        cacheTimeout = null;
+      }
+    };
+
+    const reconcileMarketplace = async (
+      authUid: string,
+      userFish: Fish[],
+      snapshotUpdatedAt: string,
+    ) => {
+      if (!hasServerDataRef.current) return;
+      if (lastReconciledUpdatedAtRef.current === snapshotUpdatedAt) return;
+      lastReconciledUpdatedAtRef.current = snapshotUpdatedAt;
+
+      try {
+        const q = query(
+          collection(db, "marketplace_products"),
+          where("userId", "==", authUid),
+        );
+        const snap = await getDocsFromServer(q);
+        const displayableIds = new Set(
+          userFish.filter((f) => f.display === true).map((f) => f.id),
+        );
+        const deletions: Promise<void>[] = [];
+        snap.forEach((d) => {
+          if (!displayableIds.has(d.id)) {
+            deletions.push(removeFromMarketplace(d.id));
+          }
+        });
+        if (deletions.length > 0) {
+          await Promise.all(deletions);
+        }
+      } catch (err) {
+        console.warn("[StoreContext] Gagal rekonsiliasi marketplace:", err);
+      }
+    };
+
     const docRef = doc(db, "user_stores", user.uid);
     const unsubscribe = onSnapshot(
       docRef,
+      { includeMetadataChanges: true },
       (docSnap) => {
+        const isFromCache = docSnap.metadata.fromCache;
+        const hasPendingWrites = docSnap.metadata.hasPendingWrites;
+
         if (docSnap.exists()) {
+          clearCacheTimeout();
           const data = docSnap.data();
           if (
             data &&
@@ -193,68 +327,57 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
               .filter((h: HistoryEntry) => !h.userId || h.userId === user.uid)
               .map((h: HistoryEntry) => ({ ...h, userId: user.uid }));
 
-            setState({
+            const snapshotUpdatedAt =
+              data.updatedAt || new Date().toISOString();
+            const nextState: AppState = {
               userId: user.uid,
-              updatedAt: data.updatedAt || new Date().toISOString(),
+              updatedAt: snapshotUpdatedAt,
               ponds: userPonds,
               fish: userFish,
               history: userHistory,
               varietyHistory: Array.isArray(data.varietyHistory)
                 ? data.varietyHistory
                 : [],
-            });
+            };
 
-            // Sinkronkan otomatis ikan berstatus display=true milik user ini ke koleksi marketplace_products publik
-            userFish.forEach((f) => {
-              const pondName =
-                userPonds.find((p) => p.id === f.kolamId)?.name || "-";
-              const sellerName =
-                user.displayName ||
-                user.email?.split("@")[0] ||
-                "Peternak Djekkoi";
-              const mktRef = doc(db, "marketplace_products", f.id);
-              if (f.display) {
-                const storeFields = profileRef.current?.store
-                  ? {
-                      storeName: profileRef.current.store.name,
-                      storeLat: profileRef.current.store.lat,
-                      storeLng: profileRef.current.store.lng,
-                      storeAddress: profileRef.current.store.address,
-                    }
-                  : {};
-                setDoc(
-                  mktRef,
-                  {
-                    id: f.id,
-                    userId: user.uid,
-                    sellerName,
-                    sellerEmail: user.email || "",
-                    varietas: f.varietas,
-                    asal: f.asal,
-                    jumlah: f.jumlah,
-                    ukuran: f.ukuran,
-                    grade: f.grade,
-                    kelamin: f.kelamin,
-                    kondisi: f.kondisi,
-                    hargaBeli: f.hargaBeli,
-                    hargaJual: f.hargaJual,
-                    kolamId: f.kolamId,
-                    kolamName: pondName,
-                    catatan: f.catatan,
-                    display: true,
-                    foto: f.foto,
-                    tgl: f.tgl,
-                    updatedAt: new Date().toISOString(),
-                    ...storeFields,
-                  },
-                  { merge: true },
-                ).catch(() => {});
-              } else {
-                deleteDoc(mktRef).catch(() => {});
-              }
-            });
+            stateRef.current = nextState;
+            setState(nextState);
+
+            // Sinkronkan & rekonsiliasi marketplace HANYA pada snapshot server yang bersih
+            if (!isFromCache && !hasPendingWrites) {
+              hasServerDataRef.current = true;
+              userFish.forEach((f) => {
+                const pondName =
+                  userPonds.find((p) => p.id === f.kolamId)?.name || "-";
+                const mktRef = doc(db, "marketplace_products", f.id);
+                if (f.display) {
+                  setDoc(
+                    mktRef,
+                    buildMarketplaceDoc(
+                      f,
+                      pondName,
+                      user,
+                      profileRef.current?.store,
+                    ),
+                    { merge: true },
+                  ).catch((err) => {
+                    console.warn(
+                      `[StoreContext] Gagal sinkronisasi marketplace_products/${f.id}:`,
+                      err,
+                    );
+                  });
+                } else {
+                  removeFromMarketplace(f.id);
+                }
+              });
+
+              reconcileMarketplace(user.uid, userFish, snapshotUpdatedAt);
+            }
           }
-        } else {
+          setIsLoaded(true);
+        } else if (!isFromCache) {
+          clearCacheTimeout();
+          hasServerDataRef.current = true;
           // Inisialisasi farm baru yang bersih dan terisolasi khusus untuk akun ini
           const defaultInitialState: AppState = {
             userId: user.uid,
@@ -283,12 +406,23 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
               "Shiro Utsuri",
             ],
           };
+          stateRef.current = defaultInitialState;
           setDoc(docRef, defaultInitialState).catch(console.error);
           setState(defaultInitialState);
+          setIsLoaded(true);
+        } else {
+          // Dokumen tidak ada di cache (kemungkinan offline / koneksi terputus):
+          // JANGAN menulis farm kosong ke Firestore; tunggu snapshot server dengan timeout 8 detik.
+          if (!cacheTimeout) {
+            cacheTimeout = setTimeout(() => {
+              cacheTimeout = null;
+              setIsLoaded(true);
+            }, CACHE_ONLY_LOAD_TIMEOUT_MS);
+          }
         }
-        setIsLoaded(true);
       },
       (error) => {
+        clearCacheTimeout();
         console.error(
           "Failed to listen to Firestore user store changes:",
           error,
@@ -299,11 +433,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
 
     return () => {
       clearTimeout(resetTimer);
+      clearCacheTimeout();
       unsubscribe();
     };
   }, [user, clearStore]);
 
-  // Save to Cloud Firestore, bound strictly to user UID
+  // Save to Cloud Firestore, bound strictly to user UID (diserialkan via antrean promise)
   const saveState = useCallback(
     async (newState: AppState) => {
       if (!user) return;
@@ -312,14 +447,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
         userId: user.uid,
         updatedAt: new Date().toISOString(),
       };
+      stateRef.current = stateWithUser;
       setState(stateWithUser);
-      try {
-        const docRef = doc(db, "user_stores", user.uid);
-        await setDoc(docRef, stateWithUser);
-      } catch (e) {
-        console.error("Failed to save data to Firestore:", e);
-        showToast("Gagal menyimpan data ke Firestore.");
-      }
+
+      writeQueueRef.current = writeQueueRef.current
+        .catch(() => {})
+        .then(async () => {
+          try {
+            const docRef = doc(db, "user_stores", user.uid);
+            await setDoc(docRef, stateWithUser);
+          } catch (e) {
+            console.error("Failed to save data to Firestore:", e);
+            showToast("Gagal menyimpan data ke Firestore.");
+          }
+        });
+
+      await writeQueueRef.current;
     },
     [user, showToast],
   );
@@ -355,7 +498,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
             .filter((h: HistoryEntry) => !h.userId || h.userId === user.uid)
             .map((h: HistoryEntry) => ({ ...h, userId: user.uid }));
 
-          setState({
+          const nextState: AppState = {
             userId: user.uid,
             updatedAt: data.updatedAt || new Date().toISOString(),
             ponds: userPonds,
@@ -364,7 +507,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
             varietyHistory: Array.isArray(data.varietyHistory)
               ? data.varietyHistory
               : [],
-          });
+          };
+          hasServerDataRef.current = true;
+          stateRef.current = nextState;
+          setState(nextState);
         }
       }
     } catch {
@@ -385,61 +531,71 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
     async (fish: Fish, isDisplay: boolean) => {
       if (!user) return;
       try {
-        const mktDocRef = doc(db, "marketplace_products", fish.id);
         if (isDisplay) {
+          const mktDocRef = doc(db, "marketplace_products", fish.id);
           const pondName =
-            state.ponds.find((p) => p.id === fish.kolamId)?.name || "-";
-          const sellerName =
-            user.displayName || user.email?.split("@")[0] || "Peternak Djekkoi";
-          const storeFields = profile?.store
-            ? {
-                storeName: profile.store.name,
-                storeLat: profile.store.lat,
-                storeLng: profile.store.lng,
-                storeAddress: profile.store.address,
-              }
-            : {};
+            stateRef.current.ponds.find((p) => p.id === fish.kolamId)?.name ||
+            "-";
           await setDoc(
             mktDocRef,
-            {
-              id: fish.id,
-              userId: user.uid,
-              sellerName,
-              sellerEmail: user.email || "",
-              varietas: fish.varietas,
-              asal: fish.asal,
-              jumlah: fish.jumlah,
-              ukuran: fish.ukuran,
-              grade: fish.grade,
-              kelamin: fish.kelamin,
-              kondisi: fish.kondisi,
-              hargaBeli: fish.hargaBeli,
-              hargaJual: fish.hargaJual,
-              kolamId: fish.kolamId,
-              kolamName: pondName,
-              catatan: fish.catatan,
-              display: true,
-              foto: fish.foto,
-              tgl: fish.tgl,
-              updatedAt: new Date().toISOString(),
-              ...storeFields,
-            },
+            buildMarketplaceDoc(fish, pondName, user, profileRef.current?.store),
             { merge: true },
           );
         } else {
-          await deleteDoc(mktDocRef);
+          await removeFromMarketplace(fish.id);
         }
       } catch (err) {
         console.warn("Sync to marketplace error:", err);
       }
     },
-    [user, profile, state.ponds],
+    [user],
   );
 
-  // Data Actions (Semua menyertakan userId pengguna yang login)
+  // Perbarui field lokasi toko di semua produk marketplace milik user saat profile.store berubah
+  const prevStoreKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!user) {
+      prevStoreKeyRef.current = null;
+      return;
+    }
+    const store = profile?.store;
+    const currentKey = store
+      ? `${store.name}|${store.lat}|${store.lng}|${store.address}`
+      : "";
+    if (prevStoreKeyRef.current === null) {
+      prevStoreKeyRef.current = currentKey;
+      return;
+    }
+    if (prevStoreKeyRef.current === currentKey) return;
+    prevStoreKeyRef.current = currentKey;
+
+    if (!store) return;
+    const displayFish = stateRef.current.fish.filter((f) => f.display);
+    displayFish.forEach((f) => {
+      setDoc(
+        doc(db, "marketplace_products", f.id),
+        {
+          storeName: store.name,
+          storeLat: store.lat,
+          storeLng: store.lng,
+          storeAddress: store.address,
+          updatedAt: new Date().toISOString(),
+        },
+        { merge: true },
+      ).catch((err) => {
+        console.warn(
+          `[StoreContext] Gagal memperbarui lokasi toko pada marketplace_products/${f.id}:`,
+          err,
+        );
+      });
+    });
+  }, [user, profile?.store]);
+
+  // Data Actions (Semua menyertakan userId pengguna yang login dan membaca stateRef.current)
   const addFish = useCallback(
     (fishData: Omit<Fish, "id" | "tgl">) => {
       if (!user) return;
+      const current = stateRef.current;
       const newFish: Fish = {
         ...fishData,
         id: uid(),
@@ -447,7 +603,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
         tgl: new Date().toISOString(),
       };
       const pondName =
-        state.ponds.find((p) => p.id === newFish.kolamId)?.name || "-";
+        current.ponds.find((p) => p.id === newFish.kolamId)?.name || "-";
       const historyItem: HistoryEntry = {
         id: uid(),
         userId: user.uid,
@@ -460,7 +616,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
       };
 
       const trimmedVarietas = fishData.varietas.trim();
-      let newVarietyHistory = state.varietyHistory || [];
+      let newVarietyHistory = current.varietyHistory || [];
       if (
         trimmedVarietas &&
         !newVarietyHistory.some(
@@ -471,10 +627,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
       }
 
       const newState: AppState = {
-        ...state,
+        ...current,
         userId: user.uid,
-        fish: [newFish, ...state.fish],
-        history: [historyItem, ...state.history],
+        fish: [newFish, ...current.fish],
+        history: [historyItem, ...current.history],
         varietyHistory: newVarietyHistory,
       };
 
@@ -488,7 +644,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
       closeSheet();
       showToast("Ikan ditambahkan");
     },
-    [state, user, saveState, syncToMarketplace, closeSheet, showToast],
+    [user, saveState, syncToMarketplace, closeSheet, showToast],
   );
 
   const editFish = useCallback(
@@ -498,10 +654,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
       logEntries: { judul: string; detail: string }[],
     ) => {
       if (!user) return;
-      const fishItem = state.fish.find((f) => f.id === id);
+      const current = stateRef.current;
+      const fishItem = current.fish.find((f) => f.id === id);
       if (!fishItem) return;
 
-      const updatedFishList = state.fish.map((f) =>
+      const updatedFishList = current.fish.map((f) =>
         f.id === id ? { ...f, ...updates, userId: user.uid } : f,
       );
       const newLogs: HistoryEntry[] = logEntries.map((log) => ({
@@ -515,10 +672,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
       }));
 
       const newState: AppState = {
-        ...state,
+        ...current,
         userId: user.uid,
         fish: updatedFishList,
-        history: [...newLogs, ...state.history],
+        history: [...newLogs, ...current.history],
       };
 
       saveState(newState);
@@ -532,26 +689,27 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
       closeSheet();
       showToast("Perubahan disimpan");
     },
-    [state, user, saveState, syncToMarketplace, closeSheet, showToast],
+    [user, saveState, syncToMarketplace, closeSheet, showToast],
   );
 
   const sellFish = useCallback(
     (id: string, count: number, saleInfo: SaleInfo) => {
       if (!user) return;
-      const fishItem = state.fish.find((f) => f.id === id);
+      const current = stateRef.current;
+      const fishItem = current.fish.find((f) => f.id === id);
       if (!fishItem) return;
 
       const pondName =
-        state.ponds.find((p) => p.id === fishItem.kolamId)?.name || "-";
+        current.ponds.find((p) => p.id === fishItem.kolamId)?.name || "-";
 
       let updatedFishList: Fish[];
       if (fishItem.jumlah - count <= 0) {
-        updatedFishList = state.fish.filter((f) => f.id !== id);
+        updatedFishList = current.fish.filter((f) => f.id !== id);
         // Hapus dari marketplace karena stok habis
-        deleteDoc(doc(db, "marketplace_products", id)).catch(() => {});
+        removeFromMarketplace(id);
       } else {
         const remainingCount = fishItem.jumlah - count;
-        updatedFishList = state.fish.map((f) =>
+        updatedFishList = current.fish.map((f) =>
           f.id === id ? { ...f, jumlah: remainingCount, userId: user.uid } : f,
         );
         // Perbarui jumlah stok di marketplace jika aktif
@@ -574,33 +732,34 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
       };
 
       const newState: AppState = {
-        ...state,
+        ...current,
         userId: user.uid,
         fish: updatedFishList,
-        history: [historyItem, ...state.history],
+        history: [historyItem, ...current.history],
       };
 
       saveState(newState);
       closeSheet();
       showToast("Penjualan dicatat");
     },
-    [state, user, saveState, syncToMarketplace, closeSheet, showToast],
+    [user, saveState, syncToMarketplace, closeSheet, showToast],
   );
 
   const moveFish = useCallback(
     (id: string, targetPondId: string, count: number) => {
       if (!user) return;
-      const fishItem = state.fish.find((f) => f.id === id);
+      const current = stateRef.current;
+      const fishItem = current.fish.find((f) => f.id === id);
       if (!fishItem) return;
 
       const sourcePondName =
-        state.ponds.find((p) => p.id === fishItem.kolamId)?.name || "-";
+        current.ponds.find((p) => p.id === fishItem.kolamId)?.name || "-";
       const targetPondName =
-        state.ponds.find((p) => p.id === targetPondId)?.name || "-";
+        current.ponds.find((p) => p.id === targetPondId)?.name || "-";
 
       let updatedFishList: Fish[];
       if (count === fishItem.jumlah) {
-        updatedFishList = state.fish.map((f) =>
+        updatedFishList = current.fish.map((f) =>
           f.id === id ? { ...f, kolamId: targetPondId, userId: user.uid } : f,
         );
       } else {
@@ -612,7 +771,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
           jumlah: count,
           kolamId: targetPondId,
         };
-        updatedFishList = state.fish.map((f) =>
+        updatedFishList = current.fish.map((f) =>
           f.id === id ? { ...f, jumlah: remainingCount, userId: user.uid } : f,
         );
         updatedFishList.push(clonedFish);
@@ -632,28 +791,29 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
       };
 
       const newState: AppState = {
-        ...state,
+        ...current,
         userId: user.uid,
         fish: updatedFishList,
-        history: [historyItem, ...state.history],
+        history: [historyItem, ...current.history],
       };
 
       saveState(newState);
       closeSheet();
       showToast("Ikan dipindahkan");
     },
-    [state, user, saveState, closeSheet, showToast],
+    [user, saveState, closeSheet, showToast],
   );
 
   const deleteFish = useCallback(
     (id: string) => {
       if (!user) return;
-      const fishItem = state.fish.find((f) => f.id === id);
+      const current = stateRef.current;
+      const fishItem = current.fish.find((f) => f.id === id);
       if (!fishItem) return;
 
       const pondName =
-        state.ponds.find((p) => p.id === fishItem.kolamId)?.name || "-";
-      const updatedFishList = state.fish.filter((f) => f.id !== id);
+        current.ponds.find((p) => p.id === fishItem.kolamId)?.name || "-";
+      const updatedFishList = current.fish.filter((f) => f.id !== id);
 
       const historyItem: HistoryEntry = {
         id: uid(),
@@ -667,36 +827,37 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
       };
 
       const newState: AppState = {
-        ...state,
+        ...current,
         userId: user.uid,
         fish: updatedFishList,
-        history: [historyItem, ...state.history],
+        history: [historyItem, ...current.history],
       };
 
       saveState(newState);
 
       // Hapus juga dari marketplace publik jika ada
-      deleteDoc(doc(db, "marketplace_products", id)).catch(() => {});
+      removeFromMarketplace(id);
 
       closeSheet();
       showToast("Data ikan dihapus");
     },
-    [state, user, saveState, closeSheet, showToast],
+    [user, saveState, closeSheet, showToast],
   );
 
   const toggleDisplay = useCallback(
     (id: string) => {
       if (!user) return;
-      const fishItem = state.fish.find((f) => f.id === id);
+      const current = stateRef.current;
+      const fishItem = current.fish.find((f) => f.id === id);
       if (!fishItem) return;
 
       const newDisplay = !fishItem.display;
-      const updatedFishList = state.fish.map((f) =>
+      const updatedFishList = current.fish.map((f) =>
         f.id === id ? { ...f, display: newDisplay, userId: user.uid } : f,
       );
 
       const newState: AppState = {
-        ...state,
+        ...current,
         userId: user.uid,
         fish: updatedFishList,
       };
@@ -713,12 +874,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
           : "Produk ditarik dari Marketplace",
       );
     },
-    [state, user, saveState, syncToMarketplace, closeSheet, showToast],
+    [user, saveState, syncToMarketplace, closeSheet, showToast],
   );
 
   const addPond = useCallback(
     (name: string, lokasi: string) => {
       if (!user) return;
+      const current = stateRef.current;
       const newPond: Pond = {
         id: uid(),
         userId: user.uid,
@@ -737,26 +899,27 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
       };
 
       const newState: AppState = {
-        ...state,
+        ...current,
         userId: user.uid,
-        ponds: [...state.ponds, newPond],
-        history: [historyItem, ...state.history],
+        ponds: [...current.ponds, newPond],
+        history: [historyItem, ...current.history],
       };
 
       saveState(newState);
       closeSheet();
       showToast("Kolam ditambahkan");
     },
-    [state, user, saveState, closeSheet, showToast],
+    [user, saveState, closeSheet, showToast],
   );
 
   const editPond = useCallback(
     (id: string, name: string, lokasi: string) => {
       if (!user) return;
-      const pondItem = state.ponds.find((p) => p.id === id);
+      const current = stateRef.current;
+      const pondItem = current.ponds.find((p) => p.id === id);
       if (!pondItem) return;
 
-      const updatedPonds = state.ponds.map((p) =>
+      const updatedPonds = current.ponds.map((p) =>
         p.id === id ? { ...p, name, lokasi, userId: user.uid } : p,
       );
       const logs: HistoryEntry[] = [];
@@ -786,26 +949,27 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
       }
 
       const newState: AppState = {
-        ...state,
+        ...current,
         userId: user.uid,
         ponds: updatedPonds,
-        history: [...logs, ...state.history],
+        history: [...logs, ...current.history],
       };
 
       saveState(newState);
       closeSheet();
       showToast("Kolam diperbarui");
     },
-    [state, user, saveState, closeSheet, showToast],
+    [user, saveState, closeSheet, showToast],
   );
 
   const deletePond = useCallback(
     (id: string) => {
       if (!user) return;
-      const pondItem = state.ponds.find((p) => p.id === id);
+      const current = stateRef.current;
+      const pondItem = current.ponds.find((p) => p.id === id);
       if (!pondItem) return;
 
-      const updatedPonds = state.ponds.filter((p) => p.id !== id);
+      const updatedPonds = current.ponds.filter((p) => p.id !== id);
       const historyItem: HistoryEntry = {
         id: uid(),
         userId: user.uid,
@@ -820,10 +984,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
       if (activePondDetailId === id) setActivePondDetailId(null);
 
       const newState: AppState = {
-        ...state,
+        ...current,
         userId: user.uid,
         ponds: updatedPonds,
-        history: [historyItem, ...state.history],
+        history: [historyItem, ...current.history],
       };
 
       saveState(newState);
@@ -831,7 +995,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
       showToast("Kolam dihapus");
     },
     [
-      state,
       user,
       pondFilter,
       activePondDetailId,
@@ -844,12 +1007,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
   const deleteVarietyHistory = useCallback(
     (name: string) => {
       if (!user) return;
+      const current = stateRef.current;
       const trimmed = name.trim().toLowerCase();
-      const updatedHistory = (state.varietyHistory || []).filter(
+      const updatedHistory = (current.varietyHistory || []).filter(
         (v) => v.trim().toLowerCase() !== trimmed,
       );
       const newState: AppState = {
-        ...state,
+        ...current,
         userId: user.uid,
         varietyHistory: updatedHistory,
       };
@@ -857,7 +1021,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
       closeSheet();
       showToast("Rekomendasi dihapus");
     },
-    [state, user, saveState, closeSheet, showToast],
+    [user, saveState, closeSheet, showToast],
   );
 
   const wipeData = useCallback(() => {
@@ -873,15 +1037,23 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
     setPondFilter("all");
     setActivePondDetailId(null);
 
-    // Hapus semua ikan dari marketplace publik
-    state.fish.forEach((f) => {
-      deleteDoc(doc(db, "marketplace_products", f.id)).catch(() => {});
-    });
+    // Hapus SEMUA dokumen marketplace_products milik user ini via query userId
+    const q = query(
+      collection(db, "marketplace_products"),
+      where("userId", "==", user.uid),
+    );
+    getDocsFromServer(q)
+      .then((snap) =>
+        Promise.all(snap.docs.map((d) => removeFromMarketplace(d.id))),
+      )
+      .catch((err) => {
+        console.warn("[StoreContext] Gagal menghapus semua produk marketplace saat wipeData:", err);
+      });
 
     saveState(emptyState);
     closeSheet();
     showToast("Semua data dihapus");
-  }, [user, state.fish, saveState, closeSheet, showToast]);
+  }, [user, saveState, closeSheet, showToast]);
 
   return (
     <StoreContext.Provider

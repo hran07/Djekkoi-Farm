@@ -6,8 +6,6 @@ interface LogoProps {
 }
 
 export const Logo: React.FC<LogoProps> = ({ size = 38 }) => {
-  const s = size / 38; // scale factor
-
   return (
     <Svg
       width={size}

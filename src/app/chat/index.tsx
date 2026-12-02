@@ -5,7 +5,7 @@ import { useTheme } from "@/hooks/useTheme";
 import { subscribeConversations } from "@/lib/chat";
 import { Conversation } from "@/lib/types";
 import { useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
     ActivityIndicator,
     FlatList,
@@ -73,19 +73,25 @@ export default function ChatInboxScreen() {
     };
   }, [user]);
 
-  const handleOpenConversation = (item: Conversation) => {
-    const otherUid = item.participants.find((uid) => uid !== user?.uid);
-    const otherName =
-      (otherUid && item.participantNames?.[otherUid]) || "Peternak Djekkoi";
+  // Kelompokkan percakapan per lawan bicara dan tampilkan hanya yang terbaru
+  const groupedConversations = useMemo(() => {
+    const seenPartners = new Set<string>();
+    const result: Conversation[] = [];
+    for (const conv of conversations) {
+      const otherUid =
+        conv.participants.find((uid) => uid !== user?.uid) || conv.id;
+      if (seenPartners.has(otherUid)) continue;
+      seenPartners.add(otherUid);
+      result.push(conv);
+    }
+    return result;
+  }, [conversations, user?.uid]);
 
+  const handleOpenConversation = (item: Conversation) => {
     router.push({
       pathname: "/chat/[conversationId]",
       params: {
         conversationId: item.id,
-        sellerId: otherUid || "",
-        sellerName: otherName,
-        productId: item.productId,
-        productName: item.productName,
       },
     });
   };
@@ -215,13 +221,13 @@ export default function ChatInboxScreen() {
             Memuat percakapan...
           </Text>
         </View>
-      ) : errorMsg && conversations.length === 0 ? (
+      ) : errorMsg && groupedConversations.length === 0 ? (
         <View style={styles.centerBox}>
           <Text style={[styles.errorText, { color: theme.red }]}>
             {errorMsg}
           </Text>
         </View>
-      ) : conversations.length === 0 ? (
+      ) : groupedConversations.length === 0 ? (
         <View style={styles.centerBox}>
           <View
             style={[
@@ -259,7 +265,7 @@ export default function ChatInboxScreen() {
         </View>
       ) : (
         <FlatList
-          data={conversations}
+          data={groupedConversations}
           keyExtractor={(item) => item.id}
           renderItem={renderItem}
           contentContainerStyle={styles.listContent}

@@ -73,9 +73,8 @@ export interface UserProfile {
   store?: StoreLocation;
 }
 
-export interface MarketplaceProduct extends Fish {
+export interface MarketplaceProduct extends Omit<Fish, 'hargaBeli'> {
   sellerName?: string;
-  sellerEmail?: string;
   kolamName?: string;
   updatedAt?: string;
   storeName?: string;

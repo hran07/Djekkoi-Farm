@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { useTheme } from '@/hooks/useTheme';
-import { FontNames, GRADES, SEX, COND, VARS } from '@/constants/theme';
+import { FontNames, GRADES, SEX, COND } from '@/constants/theme';
 import { useStore } from '@/context/StoreContext';
 import { Field } from '../Field';
 import { Select } from '../Select';

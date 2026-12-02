@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -22,7 +22,6 @@ import { useAuth } from '@/context/AuthContext';
 import { useStore } from '@/context/StoreContext';
 import { useTheme } from '@/hooks/useTheme';
 import {
-  buildDirectionsUrl,
   geocodeAddress,
   getCurrentCoords,
   openDirectionsInMaps,
@@ -55,7 +54,7 @@ export default function StoreLocationScreen() {
   const [isGeocoding, setIsGeocoding] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [mapError, setMapError] = useState(false);
+  const mapError = false;
 
   // Debounce ref for reverse geocoding
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);

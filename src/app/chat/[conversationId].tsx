@@ -67,54 +67,14 @@ export default function ChatScreen() {
   const [isSending, setIsSending] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Akses percakapan: jika dibuka dari notifikasi (hanya conversationId), dokumen percakapan
-  // diambil dulu dari Firestore untuk memastikan ada dan user adalah pesertanya.
-  const hasOpenParams = Boolean(sellerId && productId);
+  // Akses percakapan: selalu mulai dari 'checking' sampai conversation terresolve dari Firestore.
   const [access, setAccess] = useState<"checking" | "ok" | "notfound" | "error">(
-    hasOpenParams ? "ok" : "checking",
+    "checking",
   );
   const [retryKey, setRetryKey] = useState(0);
 
   const flatListRef = useRef<FlatList<ChatMessage>>(null);
-
-  const initChat = useCallback(async () => {
-    if (!user || !conversationId) return;
-
-    try {
-      // Pastikan percakapan dibuat atau diambil dari Firestore
-      const targetSellerId = sellerId || "";
-      const targetProductId = productId || "";
-      const targetProductName = productName || "Ikan Koi";
-      const myName =
-        currentUserName || profile?.name || user.displayName || "Pembeli";
-      const sName = sellerName || "Penjual";
-
-      if (targetSellerId && targetProductId) {
-        const conv = await getOrCreateConversation({
-          currentUserId: user.uid,
-          currentUserName: myName,
-          sellerId: targetSellerId,
-          sellerName: sName,
-          productId: targetProductId,
-          productName: targetProductName,
-        });
-        setConversation(conv);
-      }
-    } catch (err: any) {
-      console.warn("[ChatScreen] initChat warning:", err?.message || err);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [
-    user,
-    conversationId,
-    sellerId,
-    sellerName,
-    currentUserName,
-    productId,
-    productName,
-    profile,
-  ]);
+  const hasPrefilledRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -122,11 +82,12 @@ export default function ChatScreen() {
 
     const run = async () => {
       try {
-        const targetSellerId = sellerId || '';
-        const targetProductId = productId || '';
-        const targetProductName = productName || 'Ikan Koi';
-        const myName = currentUserName || profile?.name || user.displayName || 'Pembeli';
-        const sName = sellerName || 'Penjual';
+        const targetSellerId = sellerId || "";
+        const targetProductId = productId || "";
+        const targetProductName = productName || "Ikan Koi";
+        const myName =
+          currentUserName || profile?.name || user.displayName || "Pembeli";
+        const sName = sellerName || "Penjual";
 
         if (targetSellerId && targetProductId) {
           const conv = await getOrCreateConversation({
@@ -139,10 +100,14 @@ export default function ChatScreen() {
           });
           if (!cancelled) {
             setConversation(conv);
+            setAccess("ok");
           }
         } else {
-          // Dibuka hanya dengan conversationId (mis. dari notifikasi)
-          const conv = await getConversationById(String(conversationId), user.uid);
+          // Dibuka hanya dengan conversationId (dari Inbox atau notifikasi)
+          const conv = await getConversationById(
+            String(conversationId),
+            user.uid,
+          );
           if (!cancelled) {
             if (conv) {
               setConversation(conv);
@@ -153,8 +118,8 @@ export default function ChatScreen() {
           }
         }
       } catch (err: any) {
-        console.warn('[ChatScreen] initChat warning:', err?.message || err);
-        if (!cancelled && !(sellerId && productId)) {
+        console.warn("[ChatScreen] resolve conversation warning:", err?.message || err);
+        if (!cancelled) {
           setAccess(err?.code === "permission-denied" ? "notfound" : "error");
         }
       } finally {
@@ -168,14 +133,44 @@ export default function ChatScreen() {
     return () => {
       cancelled = true;
     };
-  }, [user, conversationId, sellerId, sellerName, currentUserName, productId, productName, profile, retryKey]);
+  }, [
+    user,
+    conversationId,
+    sellerId,
+    sellerName,
+    currentUserName,
+    productId,
+    productName,
+    profile,
+    retryKey,
+  ]);
 
-  // Berlangganan pesan secara realtime
+  const resolvedConversationId = conversation?.id || null;
+  const isDifferentProductContext = Boolean(
+    access === "ok" &&
+      conversation &&
+      productId &&
+      productName &&
+      conversation.productId !== productId,
+  );
+
+  // Isi pesan pembuka sekali jika datang dari detail ikan lain & input masih kosong
   useEffect(() => {
-    if (!conversationId || access !== "ok") return;
+    if (!isDifferentProductContext || hasPrefilledRef.current) return;
+    hasPrefilledRef.current = true;
+    setInputText((prev) =>
+      prev.trim().length === 0
+        ? `Halo, saya tertarik dengan ikan ${productName}. Apakah masih tersedia?`
+        : prev,
+    );
+  }, [isDifferentProductContext, productName]);
+
+  // Berlangganan pesan secara realtime memakai conversation.id hasil resolve
+  useEffect(() => {
+    if (!resolvedConversationId || access !== "ok") return;
 
     const unsubscribe = subscribeMessages(
-      conversationId,
+      resolvedConversationId,
       (newMessages) => {
         setMessages(newMessages);
         setIsLoading(false);
@@ -191,15 +186,15 @@ export default function ChatScreen() {
     return () => {
       unsubscribe();
     };
-  }, [conversationId, access]);
+  }, [resolvedConversationId, access]);
 
   // Tandai percakapan yang sedang dibuka agar notifikasi untuk percakapan ini tidak menampilkan banner
   useFocusEffect(
     useCallback(() => {
-      if (access !== "ok" || typeof conversationId !== "string") return;
-      setActiveConversation(conversationId);
+      if (access !== "ok" || !resolvedConversationId) return;
+      setActiveConversation(resolvedConversationId);
       return () => setActiveConversation(null);
-    }, [conversationId, access]),
+    }, [resolvedConversationId, access]),
   );
 
   const handleBack = () => {
@@ -209,12 +204,19 @@ export default function ChatScreen() {
 
   const handleSend = async () => {
     const trimmed = inputText.trim();
-    if (!trimmed || isSending || !user || !conversationId) return;
+    if (
+      !trimmed ||
+      isSending ||
+      !user ||
+      !resolvedConversationId ||
+      access !== "ok"
+    )
+      return;
 
     try {
       setIsSending(true);
       setInputText("");
-      await sendMessage(conversationId, trimmed, user.uid);
+      await sendMessage(resolvedConversationId, trimmed, user.uid);
       setTimeout(() => {
         flatListRef.current?.scrollToEnd({ animated: true });
       }, 50);
@@ -340,6 +342,26 @@ export default function ChatScreen() {
         </View>
       </View>
 
+      {/* ── Banner Konteks Ikan ──────────────────────────── */}
+      {isDifferentProductContext && (
+        <View
+          style={[
+            styles.contextBanner,
+            {
+              backgroundColor: theme.accentSoft,
+              borderBottomColor: theme.line,
+            },
+          ]}
+        >
+          <Text
+            style={[styles.contextBannerText, { color: theme.accent }]}
+            numberOfLines={1}
+          >
+            Menanyakan: {productName}
+          </Text>
+        </View>
+      )}
+
       {/* ── Konten Chat & Keyboard ─────────────────────────── */}
       <KeyboardAvoidingView
         style={styles.keyboardWrap}
@@ -388,7 +410,10 @@ export default function ChatScreen() {
             </Text>
             <Button
               variant="default"
-              onPress={initChat}
+              onPress={() => {
+                setAccess("checking");
+                setRetryKey((k) => k + 1);
+              }}
               style={{ marginTop: 12 }}
             >
               Coba Lagi
@@ -539,6 +564,15 @@ const styles = StyleSheet.create({
     fontFamily: FontNames.sansMedium,
     fontSize: 12.5,
     marginTop: 1,
+  },
+  contextBanner: {
+    paddingHorizontal: 16,
+    paddingVertical: 7,
+    borderBottomWidth: 1,
+  },
+  contextBannerText: {
+    fontFamily: FontNames.sansMedium,
+    fontSize: 12.5,
   },
   keyboardWrap: {
     flex: 1,

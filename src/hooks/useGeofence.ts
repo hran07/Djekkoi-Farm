@@ -78,12 +78,22 @@ export function useGeofence({
 
   // Keep callback refs updated to avoid re-subscribing on function identity changes
   const onEnterRef = useRef(onEnter);
-  onEnterRef.current = onEnter;
   const onExitRef = useRef(onExit);
-  onExitRef.current = onExit;
+  useEffect(() => {
+    onEnterRef.current = onEnter;
+    onExitRef.current = onExit;
+  }, [onEnter, onExit]);
+
+  const centerLat = center?.lat ?? null;
+  const centerLng = center?.lng ?? null;
 
   useEffect(() => {
     let isCancelled = false;
+    let resetTimer: ReturnType<typeof setTimeout> | null = null;
+    const targetCenter =
+      centerLat !== null && centerLng !== null
+        ? { lat: centerLat, lng: centerLng }
+        : null;
 
     const stopWatching = () => {
       if (subscriptionRef.current) {
@@ -94,7 +104,7 @@ export function useGeofence({
     };
 
     const startWatching = async () => {
-      if (!enabled || !center || !center.lat || !center.lng) {
+      if (!enabled || !targetCenter || !targetCenter.lat || !targetCenter.lng) {
         stopWatching();
         return;
       }
@@ -116,14 +126,14 @@ export function useGeofence({
             timeInterval: 10000, // Minimal 10 detik per interval
           },
           (loc) => {
-            if (isCancelled || !center) return;
+            if (isCancelled || !targetCenter) return;
 
             const currentCoord = {
               lat: loc.coords.latitude,
               lng: loc.coords.longitude,
             };
 
-            const dist = haversineMeters(currentCoord, center);
+            const dist = haversineMeters(currentCoord, targetCenter);
             setDistance(dist);
 
             const prevStatus = statusRef.current;
@@ -161,12 +171,16 @@ export function useGeofence({
       }
     };
 
-    if (enabled && center) {
+    if (enabled && targetCenter) {
       startWatching();
     } else {
       stopWatching();
-      setStatus('unknown');
-      setDistance(null);
+      resetTimer = setTimeout(() => {
+        if (!isCancelled) {
+          setStatus('unknown');
+          setDistance(null);
+        }
+      }, 0);
     }
 
     // Handle AppState: jeda pemantauan saat app background
@@ -181,7 +195,7 @@ export function useGeofence({
         appStateRef.current.match(/inactive|background/) &&
         nextAppState === 'active' &&
         enabled &&
-        center
+        targetCenter
       ) {
         // App kembali aktif -> lanjutkan pemantauan
         startWatching();
@@ -193,10 +207,11 @@ export function useGeofence({
 
     return () => {
       isCancelled = true;
+      if (resetTimer) clearTimeout(resetTimer);
       stopWatching();
       appStateSub.remove();
     };
-  }, [enabled, center?.lat, center?.lng, radiusMeters, storeName]);
+  }, [enabled, centerLat, centerLng, radiusMeters, storeName]);
 
   return {
     status,
