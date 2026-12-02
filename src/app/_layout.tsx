@@ -18,6 +18,7 @@ import {
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { StoreProvider } from '@/context/StoreContext';
 import { ThemeProvider } from '@/context/ThemeContext';
+import { usePushNotifications } from '@/hooks/usePushNotifications';
 import { useTheme } from '@/hooks/useTheme';
 
 SplashScreen.preventAutoHideAsync();
@@ -41,6 +42,9 @@ function RootNavigator() {
       router.replace('/(tabs)/marketplace');
     }
   }, [user, isLoading, segments, router]);
+
+  // Push notification: registrasi token + deep link saat notifikasi diketuk
+  usePushNotifications();
 
   if (isLoading) {
     return (

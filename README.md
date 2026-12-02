@@ -54,3 +54,29 @@ Join our community of developers creating universal apps.
 
 - [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
 - [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+
+## Push Notification (Week 11 / Sprint 09)
+
+Chat baru dari user lain dikirim sebagai push notification; mengetuknya langsung membuka layar chat.
+
+**Komponen**
+- App: `src/lib/notifications.ts`, `src/hooks/usePushNotifications.ts` (dipasang di `src/app/_layout.tsx`).
+- Server pengirim: folder `notification-server/` (Node.js + Firebase Admin SDK + Expo Push Service). Lihat `notification-server/README.md`.
+- Token disimpan di Firestore `push_tokens/{uid}`; aturannya ada di `firestore.rules`.
+
+**Wajib development build.** Sejak Expo SDK 53, push notification remote tidak berjalan di Expo Go (Android).
+Project ini memakai SDK 58, jadi gunakan development build (`expo-dev-client` sudah terpasang):
+
+1. `npm install`
+2. `npm install -g eas-cli` lalu `eas login`
+3. `eas init` (mengisi `extra.eas.projectId` di app.json — tanpa ini token push tidak bisa diambil)
+4. Firebase Console → Project settings → tambahkan app **Android** dengan package `com.djekkoifarm.app`
+   (sama dengan `android.package` di app.json) → unduh `google-services.json` ke root project, lalu tambahkan
+   `"googleServicesFile": "./google-services.json"` di bagian `android` pada app.json.
+5. Unggah kredensial FCM V1 ke Expo: `eas credentials` (Android → Google Service Account Key for FCM V1)
+   atau lewat expo.dev → Project → Credentials. Kunci dibuat di Firebase Console → Service accounts.
+6. `eas build --profile development --platform android`, pasang APK di HP **fisik**, lalu `npx expo start --dev-client`.
+7. Deploy rules: `firebase deploy --only firestore:rules` (atau salin isi `firestore.rules` ke Firebase Console → Firestore → Rules).
+
+Emulator tidak mendapat token push; gunakan HP fisik. `google-services.json` dan kunci service account
+jangan di-commit.

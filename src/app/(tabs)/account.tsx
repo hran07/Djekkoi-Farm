@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   Switch,
   Alert,
+  Linking,
   RefreshControl,
 } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
@@ -19,6 +20,7 @@ import { FontNames } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useStore } from '@/context/StoreContext';
 import { useTodos } from '@/hooks/useTodos';
+import { useNotificationPermissionStatus } from '@/hooks/usePushNotifications';
 import { isTodoDone } from '@/lib/todoPeriod';
 import { auth, db } from '@/lib/firebase';
 import { doc, updateDoc } from 'firebase/firestore';
@@ -59,6 +61,7 @@ export default function AccountScreen() {
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const { todos, status: todoStatus, reload: reloadTodos } = useTodos(user?.uid);
+  const notifStatus = useNotificationPermissionStatus();
 
   useFocusEffect(
     useCallback(() => {
@@ -361,6 +364,31 @@ export default function AccountScreen() {
               <Path d="M9 18l6-6-6-6" />
             </Svg>
           </TouchableOpacity>
+
+          {/* Notifikasi nonaktif (izin ditolak) → arahkan ke Pengaturan HP */}
+          {notifStatus === 'denied' && (
+            <>
+              <Divider />
+              <View style={styles.row}>
+                <View style={styles.rowLeft}>
+                  <Svg width={18} height={18} viewBox="0 0 24 24" fill="none"
+                    stroke={theme.muted} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+                    <Path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                    <Path d="M13.73 21a2 2 0 01-3.46 0" />
+                  </Svg>
+                  <Text style={[styles.rowLabel, { color: theme.ink }]}>Notifikasi nonaktif</Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => Linking.openSettings()}
+                  style={[styles.editPill, { backgroundColor: theme.accentSoft }]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Buka pengaturan untuk mengaktifkan notifikasi"
+                >
+                  <Text style={[styles.editPillText, { color: theme.accent }]}>Aktifkan</Text>
+                </TouchableOpacity>
+              </View>
+            </>
+          )}
         </SectionCard>
 
         {/* ── TAMPILAN ─── */}

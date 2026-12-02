@@ -273,3 +273,34 @@ export function subscribeConversations(
     }
   );
 }
+
+/**
+ * Mengambil satu percakapan berdasarkan ID (dipakai saat layar chat dibuka lewat notifikasi,
+ * hanya dengan conversationId). Mengembalikan null bila dokumen tidak ada atau
+ * pengguna bukan peserta percakapan.
+ */
+export async function getConversationById(
+  conversationId: string,
+  uid: string
+): Promise<Conversation | null> {
+  if (!conversationId || !uid) return null;
+
+  const snap = await getDoc(doc(db, 'conversations', conversationId));
+  if (!snap.exists()) return null;
+
+  const data = snap.data({ serverTimestamps: 'estimate' });
+  const participants = Array.isArray(data.participants) ? data.participants : [];
+  if (participants.length !== 2 || !participants.includes(uid)) return null;
+
+  return {
+    id: snap.id,
+    participants: participants as [string, string],
+    participantNames: (data.participantNames || {}) as Record<string, string>,
+    productId: data.productId || '',
+    productName: data.productName || 'Ikan Koi',
+    lastMessage: data.lastMessage || undefined,
+    lastMessageAt: data.lastMessageAt ? timestampToISO(data.lastMessageAt) : undefined,
+    lastSenderId: data.lastSenderId || undefined,
+    createdAt: timestampToISO(data.createdAt),
+  };
+}

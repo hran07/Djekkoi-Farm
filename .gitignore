@@ -41,3 +41,13 @@ example
 # generated native folders
 /ios
 /android
+
+# notification-server (push notification) — JANGAN commit rahasia
+notification-server/.env
+notification-server/serviceAccountKey.json
+notification-server/*.json
+!notification-server/package.json
+!notification-server/package-lock.json
+node_modules
+
+.env.local

@@ -1,7 +1,30 @@
 import { useEffect, useRef, useState } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
 import * as Location from 'expo-location';
+import * as Notifications from 'expo-notifications';
 import { ensureForegroundPermission, haversineMeters } from '@/lib/location';
+
+/**
+ * Notifikasi lokal saat pembeli tiba di toko (event ENTER). Hanya dijadwalkan bila izin notifikasi
+ * sudah diberikan (tidak memunculkan dialog) dan tidak boleh melempar error ke alur geofence.
+ * Saat diketuk, handler di usePushNotifications hanya mengizinkan screen 'marketplace' (whitelist).
+ */
+async function notifyArrival(storeName: string): Promise<void> {
+  try {
+    const { status } = await Notifications.getPermissionsAsync();
+    if (status !== 'granted') return;
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: 'Anda sudah tiba di toko',
+        body: storeName,
+        data: { screen: 'marketplace' },
+      },
+      trigger: null, // tampil segera
+    });
+  } catch (err) {
+    console.warn('Gagal menjadwalkan notifikasi kedatangan:', err);
+  }
+}
 
 export type GeofenceStatus = 'inside' | 'outside' | 'unknown';
 
@@ -111,6 +134,7 @@ export function useGeofence({
                 statusRef.current = 'inside';
                 setStatus('inside');
                 onEnterRef.current?.();
+                notifyArrival(storeName);
               }
             } else if (dist > exitThreshold) {
               if (prevStatus === 'inside') {
@@ -172,7 +196,7 @@ export function useGeofence({
       stopWatching();
       appStateSub.remove();
     };
-  }, [enabled, center?.lat, center?.lng, radiusMeters]);
+  }, [enabled, center?.lat, center?.lng, radiusMeters, storeName]);
 
   return {
     status,

@@ -3,12 +3,14 @@ import { FontNames } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/hooks/useTheme";
 import {
+    getConversationById,
     getOrCreateConversation,
     sendMessage,
     subscribeMessages,
 } from "@/lib/chat";
+import { setActiveConversation } from "@/lib/notifications";
 import { ChatMessage, Conversation } from "@/lib/types";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
     ActivityIndicator,
@@ -64,6 +66,14 @@ export default function ChatScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Akses percakapan: jika dibuka dari notifikasi (hanya conversationId), dokumen percakapan
+  // diambil dulu dari Firestore untuk memastikan ada dan user adalah pesertanya.
+  const hasOpenParams = Boolean(sellerId && productId);
+  const [access, setAccess] = useState<"checking" | "ok" | "notfound" | "error">(
+    hasOpenParams ? "ok" : "checking",
+  );
+  const [retryKey, setRetryKey] = useState(0);
 
   const flatListRef = useRef<FlatList<ChatMessage>>(null);
 
@@ -130,9 +140,23 @@ export default function ChatScreen() {
           if (!cancelled) {
             setConversation(conv);
           }
+        } else {
+          // Dibuka hanya dengan conversationId (mis. dari notifikasi)
+          const conv = await getConversationById(String(conversationId), user.uid);
+          if (!cancelled) {
+            if (conv) {
+              setConversation(conv);
+              setAccess("ok");
+            } else {
+              setAccess("notfound");
+            }
+          }
         }
       } catch (err: any) {
         console.warn('[ChatScreen] initChat warning:', err?.message || err);
+        if (!cancelled && !(sellerId && productId)) {
+          setAccess(err?.code === "permission-denied" ? "notfound" : "error");
+        }
       } finally {
         if (!cancelled) {
           setIsLoading(false);
@@ -144,11 +168,11 @@ export default function ChatScreen() {
     return () => {
       cancelled = true;
     };
-  }, [user, conversationId, sellerId, sellerName, currentUserName, productId, productName, profile]);
+  }, [user, conversationId, sellerId, sellerName, currentUserName, productId, productName, profile, retryKey]);
 
   // Berlangganan pesan secara realtime
   useEffect(() => {
-    if (!conversationId) return;
+    if (!conversationId || access !== "ok") return;
 
     const unsubscribe = subscribeMessages(
       conversationId,
@@ -167,7 +191,21 @@ export default function ChatScreen() {
     return () => {
       unsubscribe();
     };
-  }, [conversationId]);
+  }, [conversationId, access]);
+
+  // Tandai percakapan yang sedang dibuka agar notifikasi untuk percakapan ini tidak menampilkan banner
+  useFocusEffect(
+    useCallback(() => {
+      if (access !== "ok" || typeof conversationId !== "string") return;
+      setActiveConversation(conversationId);
+      return () => setActiveConversation(null);
+    }, [conversationId, access]),
+  );
+
+  const handleBack = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/(tabs)/marketplace");
+  };
 
   const handleSend = async () => {
     const trimmed = inputText.trim();
@@ -268,7 +306,7 @@ export default function ChatScreen() {
             styles.backBtn,
             { backgroundColor: theme.surface2, borderColor: theme.line },
           ]}
-          onPress={() => router.back()}
+          onPress={handleBack}
           accessibilityRole="button"
           accessibilityLabel="Kembali"
         >
@@ -308,7 +346,35 @@ export default function ChatScreen() {
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         keyboardVerticalOffset={Platform.OS === "ios" ? 12 : 0}
       >
-        {isLoading ? (
+        {access === "notfound" ? (
+          <View style={styles.centerBox}>
+            <Text style={[styles.emptyTitle, { color: theme.ink }]}>
+              Percakapan tidak ditemukan
+            </Text>
+            <Text style={[styles.emptyDesc, { color: theme.muted }]}>
+              Percakapan ini tidak ada atau Anda bukan peserta percakapan.
+            </Text>
+            <Button variant="default" onPress={handleBack} style={{ marginTop: 16 }}>
+              Kembali
+            </Button>
+          </View>
+        ) : access === "error" ? (
+          <View style={styles.centerBox}>
+            <Text style={[styles.errorText, { color: theme.red }]}>
+              Gagal memuat percakapan. Periksa koneksi internet Anda.
+            </Text>
+            <Button
+              variant="default"
+              onPress={() => {
+                setAccess("checking");
+                setRetryKey((k) => k + 1);
+              }}
+              style={{ marginTop: 12 }}
+            >
+              Coba Lagi
+            </Button>
+          </View>
+        ) : access === "checking" || isLoading ? (
           <View style={styles.centerBox}>
             <ActivityIndicator size="large" color={theme.accent} />
             <Text style={[styles.loadingText, { color: theme.muted }]}>
@@ -373,68 +439,70 @@ export default function ChatScreen() {
         )}
 
         {/* ── Input Bar ──────────────────────────────────────── */}
-        <View
-          style={[
-            styles.inputContainer,
-            {
-              backgroundColor: theme.surface,
-              borderTopColor: theme.line,
-            },
-          ]}
-        >
-          <TextInput
+        {access === "ok" && (
+          <View
             style={[
-              styles.input,
+              styles.inputContainer,
               {
-                backgroundColor: theme.bg,
-                borderColor: theme.line,
-                color: theme.ink,
+                backgroundColor: theme.surface,
+                borderTopColor: theme.line,
               },
             ]}
-            placeholder="Ketik pesan..."
-            placeholderTextColor={theme.muted}
-            value={inputText}
-            onChangeText={setInputText}
-            multiline
-            maxLength={1000}
-            accessibilityLabel="Input teks pesan"
-          />
-
-          <TouchableOpacity
-            style={[
-              styles.sendBtn,
-              {
-                backgroundColor:
-                  inputText.trim().length > 0 && !isSending
-                    ? theme.accent
-                    : theme.surface2,
-              },
-            ]}
-            onPress={handleSend}
-            disabled={inputText.trim().length === 0 || isSending}
-            accessibilityRole="button"
-            accessibilityLabel="Kirim pesan"
-            activeOpacity={0.8}
           >
-            {isSending ? (
-              <ActivityIndicator size="small" color="#ffffff" />
-            ) : (
-              <Svg
-                width={18}
-                height={18}
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke={inputText.trim().length > 0 ? "#ffffff" : theme.muted}
-                strokeWidth={2.2}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <Path d="M22 2L11 13" />
-                <Path d="M22 2L15 22L11 13L2 9L22 2Z" />
-              </Svg>
-            )}
-          </TouchableOpacity>
-        </View>
+            <TextInput
+              style={[
+                styles.input,
+                {
+                  backgroundColor: theme.bg,
+                  borderColor: theme.line,
+                  color: theme.ink,
+                },
+              ]}
+              placeholder="Ketik pesan..."
+              placeholderTextColor={theme.muted}
+              value={inputText}
+              onChangeText={setInputText}
+              multiline
+              maxLength={1000}
+              accessibilityLabel="Input teks pesan"
+            />
+
+            <TouchableOpacity
+              style={[
+                styles.sendBtn,
+                {
+                  backgroundColor:
+                    inputText.trim().length > 0 && !isSending
+                      ? theme.accent
+                      : theme.surface2,
+                },
+              ]}
+              onPress={handleSend}
+              disabled={inputText.trim().length === 0 || isSending}
+              accessibilityRole="button"
+              accessibilityLabel="Kirim pesan"
+              activeOpacity={0.8}
+            >
+              {isSending ? (
+                <ActivityIndicator size="small" color="#ffffff" />
+              ) : (
+                <Svg
+                  width={18}
+                  height={18}
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke={inputText.trim().length > 0 ? "#ffffff" : theme.muted}
+                  strokeWidth={2.2}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <Path d="M22 2L11 13" />
+                  <Path d="M22 2L15 22L11 13L2 9L22 2Z" />
+                </Svg>
+              )}
+            </TouchableOpacity>
+          </View>
+        )}
       </KeyboardAvoidingView>
     </View>
   );

@@ -1,4 +1,5 @@
 import { auth, db } from "@/lib/firebase";
+import { removeActivePushTokenSafely } from "@/lib/notifications";
 import { AppState, StoreLocation, UserProfile } from "@/lib/types";
 import {
     User,
@@ -233,6 +234,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   const logout = async (): Promise<void> => {
+    // Hapus token push SEBELUM signOut (tidak pernah melempar error & dibatasi waktu)
+    await removeActivePushTokenSafely(user?.uid);
     await signOut(auth);
     setUser(null);
     setProfile(null);
