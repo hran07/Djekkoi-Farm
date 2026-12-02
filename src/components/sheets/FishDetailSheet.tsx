@@ -412,7 +412,7 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
   const tableRows: { label: string; value: React.ReactNode }[] = [
     { label: 'Asal', value: fish.asal || '-' },
     { label: 'Jumlah', value: `${fish.jumlah} ekor` },
-    { label: 'Jenis', value: fish.varietas },
+    ...(isOwner ? [{ label: 'Jenis', value: fish.varietas }] : []),
     { label: 'Ukuran', value: `${fish.ukuran} cm` },
     { label: 'Grade', value: fish.grade },
     { label: 'Jenis kelamin', value: fish.kelamin },
@@ -426,12 +426,23 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
         />
       ),
     },
-    { label: 'Kolam', value: mktProduct.kolamName || getPondName(fish.kolamId) },
     ...(isOwner
       ? [
+          { label: 'Kolam', value: mktProduct.kolamName || getPondName(fish.kolamId) },
           { label: 'Harga beli', value: rp(hargaBeliOwner) },
           { label: 'Harga jual', value: rp(fish.hargaJual) },
           { label: 'Margin per ekor', value: rp(margin) },
+          {
+            label: 'Marketplace',
+            value: (
+              <Badge
+                key="mkt-badge"
+                label={fish.display ? 'Dijual di Marketplace' : 'Tidak Terhubung'}
+                type={fish.display ? 'ok' : 'default'}
+              />
+            ),
+          },
+          { label: 'Masuk sejak', value: fdate(fish.tgl) },
         ]
       : [
           { label: 'Harga jual', value: rp(fish.hargaJual) },
@@ -440,17 +451,6 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
             value: mktProduct.sellerName || 'Peternak Djekkoi',
           },
         ]),
-    {
-      label: 'Marketplace',
-      value: (
-        <Badge
-          key="mkt-badge"
-          label={fish.display ? 'Dijual di Marketplace' : 'Tidak Terhubung'}
-          type={fish.display ? 'ok' : 'default'}
-        />
-      ),
-    },
-    { label: 'Masuk sejak', value: fdate(fish.tgl) },
     { label: 'Catatan', value: fish.catatan || '-' },
   ];
 

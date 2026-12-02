@@ -365,7 +365,7 @@ export default function ChatScreen() {
       {/* ── Konten Chat & Keyboard ─────────────────────────── */}
       <KeyboardAvoidingView
         style={styles.keyboardWrap}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        behavior="padding"
         keyboardVerticalOffset={Platform.OS === "ios" ? 12 : 0}
       >
         {access === "notfound" ? (

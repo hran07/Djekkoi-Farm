@@ -29,7 +29,6 @@ export default function TabsLayout() {
         <Tabs.Screen name="penjualan" options={{ href: null }} />
         <Tabs.Screen name="ikan" options={{ href: null }} />
         <Tabs.Screen name="kolam" options={{ href: null }} />
-        <Tabs.Screen name="riwayat" options={{ href: null }} />
       </Tabs>
       <GlobalSheetHost />
       <Toast />

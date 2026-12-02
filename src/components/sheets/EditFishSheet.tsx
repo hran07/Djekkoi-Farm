@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { View, Text, StyleSheet, TextInput, TouchableOpacity } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { useTheme } from '@/hooks/useTheme';
@@ -26,6 +26,8 @@ export const EditFishSheet: React.FC<EditFishSheetProps> = ({ fish }) => {
   const [kondisi, setKondisi] = useState(fish.kondisi);
   const [catatan, setCatatan] = useState(fish.catatan);
   const [display, setDisplay] = useState<boolean>(fish.display ?? true);
+  const hargaBeliRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const hargaJualRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   const handleSubmit = () => {
     const numUkuran = parseFloat(ukuran) || fish.ukuran;
@@ -111,6 +113,9 @@ export const EditFishSheet: React.FC<EditFishSheetProps> = ({ fish }) => {
           value={ukuran}
           onChangeText={setUkuran}
           keyboardType="decimal-pad"
+          returnKeyType="next"
+          blurOnSubmit={false}
+          onSubmitEditing={() => hargaBeliRef.current?.focus()}
         />
       </Field>
 
@@ -118,6 +123,7 @@ export const EditFishSheet: React.FC<EditFishSheetProps> = ({ fish }) => {
         <View style={styles.half}>
           <Field label="Harga beli" required>
             <TextInput
+              ref={hargaBeliRef}
               style={[
                 styles.input,
                 { backgroundColor: theme.surface, borderColor: theme.line, color: theme.ink },
@@ -125,6 +131,9 @@ export const EditFishSheet: React.FC<EditFishSheetProps> = ({ fish }) => {
               value={hargaBeli}
               onChangeText={setHargaBeli}
               keyboardType="number-pad"
+              returnKeyType="next"
+              blurOnSubmit={false}
+              onSubmitEditing={() => hargaJualRef.current?.focus()}
             />
           </Field>
         </View>
@@ -132,6 +141,7 @@ export const EditFishSheet: React.FC<EditFishSheetProps> = ({ fish }) => {
         <View style={styles.half}>
           <Field label="Harga jual" required>
             <TextInput
+              ref={hargaJualRef}
               style={[
                 styles.input,
                 { backgroundColor: theme.surface, borderColor: theme.line, color: theme.ink },
@@ -139,6 +149,7 @@ export const EditFishSheet: React.FC<EditFishSheetProps> = ({ fish }) => {
               value={hargaJual}
               onChangeText={setHargaJual}
               keyboardType="number-pad"
+              returnKeyType="done"
             />
           </Field>
         </View>

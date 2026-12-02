@@ -62,6 +62,7 @@ function RootNavigator() {
       <Stack.Screen name="chat/index" options={{ headerShown: false }} />
       <Stack.Screen name="chat/[conversationId]" options={{ headerShown: false }} />
       <Stack.Screen name="todo" options={{ headerShown: false }} />
+      <Stack.Screen name="riwayat" options={{ headerShown: false }} />
       <Stack.Screen name="store-location" options={{ headerShown: false }} />
     </Stack>
   );

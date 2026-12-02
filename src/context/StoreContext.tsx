@@ -98,7 +98,6 @@ interface StoreContextType {
   editPond: (id: string, name: string, lokasi: string) => void;
   deletePond: (id: string) => void;
 
-  wipeData: () => void;
   deleteVarietyHistory: (name: string) => void;
   getPondName: (id: string) => string;
 }
@@ -113,6 +112,33 @@ const initialAppState: AppState = {
 };
 
 const CACHE_ONLY_LOAD_TIMEOUT_MS = 8000;
+
+/**
+ * Menghapus key bernilai `undefined` secara rekursif dari plain object dan mengubah `undefined`
+ * di dalam array menjadi `null`. Class instance (Date, Timestamp, FieldValue seperti deleteField)
+ * tidak disentuh.
+ */
+function stripUndefined<T>(value: T): T {
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) =>
+      item === undefined ? null : stripUndefined(item),
+    ) as unknown as T;
+  }
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) {
+    return value;
+  }
+  const result: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+    if (val !== undefined) {
+      result[key] = stripUndefined(val);
+    }
+  }
+  return result as T;
+}
 
 /**
  * Membangun payload dokumen publik `marketplace_products/{fish.id}` tanpa data sensitif
@@ -353,11 +379,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
                 if (f.display) {
                   setDoc(
                     mktRef,
-                    buildMarketplaceDoc(
-                      f,
-                      pondName,
-                      user,
-                      profileRef.current?.store,
+                    stripUndefined(
+                      buildMarketplaceDoc(
+                        f,
+                        pondName,
+                        user,
+                        profileRef.current?.store,
+                      ),
                     ),
                     { merge: true },
                   ).catch((err) => {
@@ -438,43 +466,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
     };
   }, [user, clearStore]);
 
-  // Save to Cloud Firestore, bound strictly to user UID (diserialkan via antrean promise)
-  const saveState = useCallback(
-    async (newState: AppState) => {
-      if (!user) return;
-      const stateWithUser: AppState = {
-        ...newState,
-        userId: user.uid,
-        updatedAt: new Date().toISOString(),
-      };
-      stateRef.current = stateWithUser;
-      setState(stateWithUser);
-
-      writeQueueRef.current = writeQueueRef.current
-        .catch(() => {})
-        .then(async () => {
-          try {
-            const docRef = doc(db, "user_stores", user.uid);
-            await setDoc(docRef, stateWithUser);
-          } catch (e) {
-            console.error("Failed to save data to Firestore:", e);
-            showToast("Gagal menyimpan data ke Firestore.");
-          }
-        });
-
-      await writeQueueRef.current;
-    },
-    [user, showToast],
-  );
-
-  const openSheet = useCallback((type: SheetType, data?: any) => {
-    setActiveSheet({ type, data });
-  }, []);
-
-  const closeSheet = useCallback(() => {
-    setActiveSheet(null);
-  }, []);
-
   const refresh = useCallback(async () => {
     if (!user) return;
     try {
@@ -518,6 +509,44 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   }, [user]);
 
+  // Save to Cloud Firestore, bound strictly to user UID (diserialkan via antrean promise)
+  const saveState = useCallback(
+    async (newState: AppState) => {
+      if (!user) return;
+      const stateWithUser: AppState = {
+        ...newState,
+        userId: user.uid,
+        updatedAt: new Date().toISOString(),
+      };
+      stateRef.current = stateWithUser;
+      setState(stateWithUser);
+
+      writeQueueRef.current = writeQueueRef.current
+        .catch(() => {})
+        .then(async () => {
+          try {
+            const docRef = doc(db, "user_stores", user.uid);
+            await setDoc(docRef, stripUndefined(stateWithUser));
+          } catch (e) {
+            console.error("Failed to save data to Firestore:", e);
+            showToast("Gagal menyimpan, memuat ulang data");
+            await refresh();
+          }
+        });
+
+      await writeQueueRef.current;
+    },
+    [user, showToast, refresh],
+  );
+
+  const openSheet = useCallback((type: SheetType, data?: any) => {
+    setActiveSheet({ type, data });
+  }, []);
+
+  const closeSheet = useCallback(() => {
+    setActiveSheet(null);
+  }, []);
+
   const getPondName = useCallback(
     (id: string): string => {
       const p = state.ponds.find((x) => x.id === id);
@@ -538,7 +567,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
             "-";
           await setDoc(
             mktDocRef,
-            buildMarketplaceDoc(fish, pondName, user, profileRef.current?.store),
+            stripUndefined(
+              buildMarketplaceDoc(
+                fish,
+                pondName,
+                user,
+                profileRef.current?.store,
+              ),
+            ),
             { merge: true },
           );
         } else {
@@ -574,13 +610,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
     displayFish.forEach((f) => {
       setDoc(
         doc(db, "marketplace_products", f.id),
-        {
+        stripUndefined({
           storeName: store.name,
           storeLat: store.lat,
           storeLng: store.lng,
           storeAddress: store.address,
           updatedAt: new Date().toISOString(),
-        },
+        }),
         { merge: true },
       ).catch((err) => {
         console.warn(
@@ -856,10 +892,23 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
         f.id === id ? { ...f, display: newDisplay, userId: user.uid } : f,
       );
 
+      const historyItem: HistoryEntry = {
+        id: uid(),
+        userId: user.uid,
+        ts: new Date().toISOString(),
+        tipe: "edit_ikan",
+        judul: newDisplay
+          ? "Ditampilkan di Marketplace"
+          : "Ditarik dari Marketplace",
+        ikan: fLabel(fishItem),
+        detail: fLabel(fishItem),
+      };
+
       const newState: AppState = {
         ...current,
         userId: user.uid,
         fish: updatedFishList,
+        history: [historyItem, ...current.history],
       };
 
       saveState(newState);
@@ -1024,37 +1073,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
     [user, saveState, closeSheet, showToast],
   );
 
-  const wipeData = useCallback(() => {
-    if (!user) return;
-    const emptyState: AppState = {
-      userId: user.uid,
-      updatedAt: new Date().toISOString(),
-      ponds: [],
-      fish: [],
-      history: [],
-      varietyHistory: [],
-    };
-    setPondFilter("all");
-    setActivePondDetailId(null);
-
-    // Hapus SEMUA dokumen marketplace_products milik user ini via query userId
-    const q = query(
-      collection(db, "marketplace_products"),
-      where("userId", "==", user.uid),
-    );
-    getDocsFromServer(q)
-      .then((snap) =>
-        Promise.all(snap.docs.map((d) => removeFromMarketplace(d.id))),
-      )
-      .catch((err) => {
-        console.warn("[StoreContext] Gagal menghapus semua produk marketplace saat wipeData:", err);
-      });
-
-    saveState(emptyState);
-    closeSheet();
-    showToast("Semua data dihapus");
-  }, [user, saveState, closeSheet, showToast]);
-
   return (
     <StoreContext.Provider
       value={{
@@ -1086,7 +1104,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
         addPond,
         editPond,
         deletePond,
-        wipeData,
         deleteVarietyHistory,
         getPondName,
       }}

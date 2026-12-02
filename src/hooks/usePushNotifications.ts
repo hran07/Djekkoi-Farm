@@ -10,6 +10,7 @@ import {
   registerForPushNotifications,
   savePushToken,
 } from '@/lib/notifications';
+import * as Network from 'expo-network';
 import * as Notifications from 'expo-notifications';
 import { usePathname, useRootNavigationState, useRouter, useSegments } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -17,6 +18,7 @@ import { AppState, Platform } from 'react-native';
 
 /** Tujuan yang belum sempat dibuka (mis. user belum login) kedaluwarsa setelah 10 menit. */
 const PENDING_TTL_MS = 10 * 60 * 1000;
+const TOKEN_RETRY_DELAYS_MS = [5000, 15000, 45000];
 
 interface PendingTarget {
   target: NotificationTarget;
@@ -44,29 +46,88 @@ export function usePushNotifications(): void {
 
   // Izin hanya diminta sekali per sesi login (per UID).
   const registeredUidRef = useRef<string | null>(null);
+  const isRegisteringRef = useRef(false);
+  const retryCountRef = useRef(0);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // ID notifikasi yang sudah diproses agar tidak diproses ulang.
   const handledIdsRef = useRef<Set<string>>(new Set());
   // Tujuan yang menunggu router & auth siap (ref: tidak memicu render ulang).
   const pendingRef = useRef<PendingTarget | null>(null);
   const flushRef = useRef<() => void>(() => {});
 
+  const clearRetryTimer = useCallback(() => {
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+  }, []);
+
+  const attemptRegisterAndSave = useCallback(
+    async (targetUid: string, prompt: boolean) => {
+      if (
+        isRegisteringRef.current ||
+        getCurrentPushToken() ||
+        uidRef.current !== targetUid
+      ) {
+        return;
+      }
+
+      isRegisteringRef.current = true;
+      try {
+        const result = await registerForPushNotifications({ prompt });
+        if (uidRef.current !== targetUid) return;
+
+        if (result?.status === 'granted') {
+          clearRetryTimer();
+          retryCountRef.current = 0;
+          await savePushToken(targetUid, result.token);
+          return;
+        }
+
+        // Jika izin sudah granted tetapi token gagal (mis. error jaringan/DNS), jadwalkan backoff retry
+        if (result === null) {
+          const permStatus = await getNotificationPermissionStatus();
+          if (
+            permStatus === 'granted' &&
+            uidRef.current === targetUid &&
+            !getCurrentPushToken() &&
+            retryCountRef.current < TOKEN_RETRY_DELAYS_MS.length
+          ) {
+            const delay = TOKEN_RETRY_DELAYS_MS[retryCountRef.current];
+            retryCountRef.current += 1;
+            clearRetryTimer();
+            retryTimerRef.current = setTimeout(() => {
+              retryTimerRef.current = null;
+              attemptRegisterAndSave(targetUid, false);
+            }, delay);
+          }
+        }
+      } finally {
+        isRegisteringRef.current = false;
+      }
+    },
+    [clearRetryTimer],
+  );
+
   // ── 1. Registrasi setelah login ────────────────
   useEffect(() => {
     if (Platform.OS === 'web' || isExpoGo) return;
     if (!uid) {
       registeredUidRef.current = null; // logout → sesi berikutnya boleh mendaftar lagi
+      retryCountRef.current = 0;
+      clearRetryTimer();
       return;
     }
     if (registeredUidRef.current === uid) return;
     registeredUidRef.current = uid;
+    retryCountRef.current = 0;
 
-    (async () => {
-      const result = await registerForPushNotifications();
-      if (!result || result.status !== 'granted') return;
-      if (uidRef.current !== uid) return; // user sudah berganti/logout saat menunggu
-      await savePushToken(uid, result.token);
-    })();
-  }, [uid]);
+    attemptRegisterAndSave(uid, true);
+
+    return () => {
+      clearRetryTimer();
+    };
+  }, [uid, attemptRegisterAndSave, clearRetryTimer]);
 
   // ── 2. Token perangkat berubah → perbarui Firestore ──
   useEffect(() => {
@@ -78,18 +139,27 @@ export function usePushNotifications(): void {
     return () => sub.remove();
   }, [uid]);
 
-  // ── 2b. Izin diaktifkan lewat Pengaturan HP → simpan token (tanpa dialog) ──
+  // ── 2b. Koneksi pulih atau app kembali aktif → coba simpan token bila belum ada ──
   useEffect(() => {
     if (Platform.OS === 'web' || isExpoGo || !uid) return;
-    const sub = AppState.addEventListener('change', async (state) => {
-      if (state !== 'active' || getCurrentPushToken()) return;
-      const result = await registerForPushNotifications({ prompt: false });
-      if (result?.status === 'granted' && uidRef.current === uid) {
-        await savePushToken(uid, result.token);
+    const appStateSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && !getCurrentPushToken()) {
+        attemptRegisterAndSave(uid, false);
       }
     });
-    return () => sub.remove();
-  }, [uid]);
+    const netSub = Network.addNetworkStateListener((netState) => {
+      const online =
+        Boolean(netState.isConnected) && netState.isInternetReachable !== false;
+      if (online && !getCurrentPushToken()) {
+        attemptRegisterAndSave(uid, false);
+      }
+    });
+    return () => {
+      appStateSub.remove();
+      netSub.remove();
+      clearRetryTimer();
+    };
+  }, [uid, attemptRegisterAndSave, clearRetryTimer]);
 
   // ── 3. Menerima ketukan notifikasi ─────────────
   const handleResponse = useCallback((response: Notifications.NotificationResponse | null) => {

@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -22,14 +22,8 @@ import { useStore } from '@/context/StoreContext';
 import { useTodos } from '@/hooks/useTodos';
 import { useNotificationPermissionStatus } from '@/hooks/usePushNotifications';
 import { isTodoDone } from '@/lib/todoPeriod';
-import { auth, db } from '@/lib/firebase';
-import { doc, updateDoc } from 'firebase/firestore';
-import { updateProfile } from 'firebase/auth';
-import { Chip } from '@/components/Chip';
-import { HistoryItem } from '@/components/HistoryItem';
-import { EmptyState } from '@/components/EmptyState';
-import { fdate } from '@/lib/format';
-import { HistoryEntry } from '@/lib/types';
+import { BottomSheet } from '@/components/BottomSheet';
+import { Button } from '@/components/Button';
 
 // ──────────────────────────────────────────────
 // Sub-komponen helpers
@@ -56,8 +50,8 @@ export default function AccountScreen() {
   const router = useRouter();
   const { isDark, setDark } = useAppTheme();
   const insets = useSafeAreaInsets();
-  const { user, profile, logout } = useAuth();
-  const { state, historyFilter, setHistoryFilter, refresh, openSheet, wipeData } = useStore();
+  const { user, profile, logout, updateUsername } = useAuth();
+  const { state, refresh, showToast } = useStore();
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const { todos, status: todoStatus, reload: reloadTodos } = useTodos(user?.uid);
@@ -84,51 +78,47 @@ export default function AccountScreen() {
     setIsRefreshing(false);
   }, [refresh, reloadTodos]);
 
-  const [isEditingName, setIsEditingName] = useState(false);
+  const [isNameModalOpen, setIsNameModalOpen] = useState(false);
   const [nameInput, setNameInput] = useState(profile?.name ?? '');
   const [isSavingName, setIsSavingName] = useState(false);
+  const nameInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
-  // ── Riwayat ──────────────────────────────────
-  const filteredHistory = state.history.filter((h) => {
-    if (historyFilter === 'all') return true;
-    if (historyFilter === 'edit') return h.tipe === 'edit_ikan' || h.tipe === 'edit_kolam';
-    return h.tipe === historyFilter;
-  });
+  useEffect(() => {
+    if (!isNameModalOpen) return;
+    const timer = setTimeout(() => {
+      nameInputRef.current?.focus();
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [isNameModalOpen]);
 
-  const groupedEntries: { dateStr: string; items: HistoryEntry[] }[] = [];
-  let currentDate = '';
-  let currentGroup: HistoryEntry[] = [];
-  filteredHistory.forEach((h) => {
-    const dateStr = fdate(h.ts);
-    if (dateStr !== currentDate) {
-      if (currentGroup.length > 0) groupedEntries.push({ dateStr: currentDate, items: currentGroup });
-      currentDate = dateStr;
-      currentGroup = [h];
-    } else {
-      currentGroup.push(h);
-    }
-  });
-  if (currentGroup.length > 0) groupedEntries.push({ dateStr: currentDate, items: currentGroup });
+  const handleOpenNameModal = () => {
+    setNameInput(profile?.name ?? '');
+    setIsNameModalOpen(true);
+  };
 
   // ── Edit username ─────────────────────────────
   const handleSaveName = async () => {
     const trimmed = nameInput.trim();
-    if (!trimmed) { Alert.alert('Username tidak boleh kosong.'); return; }
-    if (trimmed === profile?.name) { setIsEditingName(false); return; }
+    if (trimmed.length < 3 || trimmed.length > 30) {
+      Alert.alert('Username tidak valid', 'Username harus terdiri dari 3–30 karakter.');
+      return;
+    }
+    if (trimmed === profile?.name) {
+      setIsNameModalOpen(false);
+      return;
+    }
     if (!user) return;
     try {
       setIsSavingName(true);
-      await updateProfile(auth.currentUser!, { displayName: trimmed });
-      await updateDoc(doc(db, 'users', user.uid), { name: trimmed });
-      setIsEditingName(false);
+      await updateUsername(trimmed);
+      setIsNameModalOpen(false);
+      showToast('Username diperbarui');
     } catch (e: any) {
       Alert.alert('Gagal memperbarui nama', e?.message ?? 'Coba lagi.');
     } finally {
       setIsSavingName(false);
     }
   };
-
-  const handleCancelEdit = () => { setNameInput(profile?.name ?? ''); setIsEditingName(false); };
 
   // ── Logout ────────────────────────────────────
   // Setelah logout(), AuthContext set user=null → root _layout redirect ke /login otomatis
@@ -154,16 +144,6 @@ export default function AccountScreen() {
       ],
       { cancelable: true }
     );
-  };
-
-  // ── Kosongkan Data Akun ───────────────────────
-  const handleWipePress = () => {
-    openSheet('confirm', {
-      title: 'Konfirmasi Hapus Data',
-      message: 'Semua ikan, kolam, dan riwayat di akun ini akan dihapus permanen. Tindakan ini tidak bisa dibatalkan.',
-      confirmLabel: 'Ya, hapus semua',
-      onConfirm: wipeData,
-    });
   };
 
   return (
@@ -218,46 +198,21 @@ export default function AccountScreen() {
               </Svg>
               <Text style={[styles.rowLabel, { color: theme.ink }]}>Username</Text>
             </View>
-            {!isEditingName ? (
-              <TouchableOpacity
-                onPress={() => setIsEditingName(true)}
-                style={[styles.editPill, { backgroundColor: theme.accentSoft }]}
-              >
-                <Text style={[styles.editPillText, { color: theme.accent }]}>
-                  {profile?.name ?? '—'}
-                </Text>
-                <Svg width={13} height={13} viewBox="0 0 24 24" fill="none"
-                  stroke={theme.accent} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                  <Path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7" />
-                  <Path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z" />
-                </Svg>
-              </TouchableOpacity>
-            ) : (
-              <View style={styles.editRow}>
-                <TextInput
-                  value={nameInput}
-                  onChangeText={setNameInput}
-                  style={[styles.nameInput, { color: theme.ink, backgroundColor: theme.surface2, borderColor: theme.accent }]}
-                  autoFocus
-                  returnKeyType="done"
-                  onSubmitEditing={handleSaveName}
-                  editable={!isSavingName}
-                  maxLength={40}
-                />
-                <TouchableOpacity
-                  onPress={handleSaveName}
-                  disabled={isSavingName}
-                  style={[styles.saveBtn, { backgroundColor: theme.accent }, isSavingName && { opacity: 0.6 }]}
-                >
-                  <Text style={[styles.saveBtnText, { color: theme.onAccent }]}>
-                    {isSavingName ? '...' : 'Simpan'}
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity onPress={handleCancelEdit} hitSlop={10}>
-                  <Text style={{ color: theme.muted, fontSize: 18 }}>✕</Text>
-                </TouchableOpacity>
-              </View>
-            )}
+            <TouchableOpacity
+              onPress={handleOpenNameModal}
+              style={[styles.editPill, { backgroundColor: theme.accentSoft }]}
+              accessibilityRole="button"
+              accessibilityLabel="Ubah username"
+            >
+              <Text style={[styles.editPillText, { color: theme.accent }]} numberOfLines={1}>
+                {profile?.name ?? '—'}
+              </Text>
+              <Svg width={13} height={13} viewBox="0 0 24 24" fill="none"
+                stroke={theme.accent} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+                <Path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7" />
+                <Path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z" />
+              </Svg>
+            </TouchableOpacity>
           </View>
 
           <Divider />
@@ -365,6 +320,50 @@ export default function AccountScreen() {
             </Svg>
           </TouchableOpacity>
 
+          <Divider />
+
+          {/* Riwayat */}
+          <TouchableOpacity
+            style={styles.row}
+            onPress={() => router.push('/riwayat' as any)}
+            accessibilityRole="button"
+            accessibilityLabel={`Riwayat, ${state.history.length} catatan`}
+          >
+            <View style={styles.rowLeft}>
+              <Svg
+                width={18}
+                height={18}
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke={theme.accent}
+                strokeWidth={1.8}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <Circle cx={12} cy={12} r={9} />
+                <Path d="M12 7v5l3 2" />
+              </Svg>
+              <View>
+                <Text style={[styles.rowLabel, { color: theme.ink }]}>Riwayat</Text>
+                <Text style={[styles.rowSub, { color: theme.muted }]}>
+                  {state.history.length > 0 ? `${state.history.length} catatan` : 'Belum ada catatan'}
+                </Text>
+              </View>
+            </View>
+            <Svg
+              width={18}
+              height={18}
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke={theme.muted}
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <Path d="M9 18l6-6-6-6" />
+            </Svg>
+          </TouchableOpacity>
+
           {/* Notifikasi nonaktif (izin ditolak) → arahkan ke Pengaturan HP */}
           {notifStatus === 'denied' && (
             <>
@@ -426,49 +425,6 @@ export default function AccountScreen() {
           </View>
         </SectionCard>
 
-        {/* ── RIWAYAT ─── */}
-        <Text style={[styles.sectionLabel, { color: theme.muted }]}>RIWAYAT</Text>
-        <SectionCard style={{ paddingBottom: 8 }}>
-          {/* Filter chips */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.historyChips}
-            contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingVertical: 12 }}
-          >
-            {([['all', 'Semua'], ['masuk', 'Masuk'], ['keluar', 'Keluar'], ['edit', 'Perubahan']] as [string, string][]).map(
-              ([key, label]) => (
-                <Chip
-                  key={key}
-                  label={label}
-                  active={historyFilter === key}
-                  onPress={() => setHistoryFilter(key)}
-                />
-              )
-            )}
-          </ScrollView>
-
-          <Divider />
-
-          <View style={styles.historyList}>
-            {groupedEntries.length > 0 ? (
-              groupedEntries.map((group) => (
-                <View key={group.dateStr} style={styles.historyGroup}>
-                  <Text style={[styles.dayTitle, { color: theme.muted }]}>{group.dateStr}</Text>
-                  {group.items.map((item) => (
-                    <HistoryItem key={item.id} item={item} />
-                  ))}
-                </View>
-              ))
-            ) : (
-              <EmptyState
-                title="Belum ada catatan"
-                description="Riwayat terisi otomatis saat kamu mengubah data."
-              />
-            )}
-          </View>
-        </SectionCard>
-
         {/* ── TENTANG ─── */}
         <Text style={[styles.sectionLabel, { color: theme.muted }]}>TENTANG</Text>
         <SectionCard>
@@ -484,20 +440,6 @@ export default function AccountScreen() {
             <Text style={[styles.rowValue, { color: theme.muted }]}>1.0.0</Text>
           </View>
         </SectionCard>
-
-        {/* ── Kosongkan Data Akun Button ─── */}
-        <TouchableOpacity
-          style={[styles.wipeBtn, { backgroundColor: theme.surface, borderColor: theme.line }]}
-          onPress={handleWipePress}
-          accessibilityRole="button"
-          accessibilityLabel="Kosongkan data akun ini"
-        >
-          <Svg width={18} height={18} viewBox="0 0 24 24" fill="none"
-            stroke={theme.muted} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
-            <Path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2M10 11v6M14 11v6" />
-          </Svg>
-          <Text style={[styles.wipeText, { color: theme.muted }]}>Kosongkan Data Akun Ini</Text>
-        </TouchableOpacity>
 
         {/* ── Logout Button ─── */}
         <TouchableOpacity
@@ -524,6 +466,61 @@ export default function AccountScreen() {
           </Text>
         )}
       </ScrollView>
+
+      {/* ── Popup Ganti Username ─── */}
+      <BottomSheet
+        visible={isNameModalOpen}
+        title="Ganti Username"
+        onClose={() => {
+          if (!isSavingName) setIsNameModalOpen(false);
+        }}
+      >
+        <View style={styles.modalBody}>
+          <TextInput
+            ref={nameInputRef}
+            value={nameInput}
+            onChangeText={setNameInput}
+            style={[
+              styles.modalNameInput,
+              {
+                color: theme.ink,
+                backgroundColor: theme.surface,
+                borderColor: theme.accent,
+              },
+            ]}
+            placeholder="Masukkan username (3–30 karakter)"
+            placeholderTextColor={theme.muted}
+            selectTextOnFocus
+            autoCapitalize="words"
+            returnKeyType="done"
+            onSubmitEditing={handleSaveName}
+            editable={!isSavingName}
+            maxLength={30}
+          />
+          <Text style={[styles.charCounter, { color: theme.muted }]}>
+            {nameInput.trim().length}/30 karakter (minimal 3)
+          </Text>
+          <View style={styles.modalBtnRow}>
+            <Button
+              variant="default"
+              onPress={() => setIsNameModalOpen(false)}
+              disabled={isSavingName}
+              style={styles.modalBtn}
+            >
+              Batal
+            </Button>
+            <Button
+              variant="pri"
+              onPress={handleSaveName}
+              loading={isSavingName}
+              disabled={nameInput.trim().length < 3 || isSavingName}
+              style={styles.modalBtn}
+            >
+              Simpan
+            </Button>
+          </View>
+        </View>
+      </BottomSheet>
     </View>
   );
 }
@@ -565,37 +562,32 @@ const styles = StyleSheet.create({
   rowSub: { fontFamily: FontNames.sansMedium, fontSize: 12, marginTop: 1 },
   rowValue: { fontFamily: FontNames.sansMedium, fontSize: 14, maxWidth: 180 },
   divider: { height: 1, marginHorizontal: 16 },
-  editPill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 20 },
-  editPillText: { fontFamily: FontNames.sansSemiBold, fontSize: 14 },
-  editRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
-  nameInput: {
-    flex: 1,
+  editPill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 20, maxWidth: 200 },
+  editPillText: { fontFamily: FontNames.sansSemiBold, fontSize: 14, flexShrink: 1 },
+  modalBody: { gap: 10 },
+  modalNameInput: {
+    width: '100%',
     fontFamily: FontNames.sansMedium,
-    fontSize: 14,
+    fontSize: 15,
     borderWidth: 1.5,
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    minHeight: 46,
   },
-  saveBtn: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10 },
-  saveBtnText: { fontFamily: FontNames.sansBold, fontSize: 13 },
-  // ── Riwayat ──────────────────────────────────
-  historyChips: { flexDirection: 'row' },
-  historyList: { paddingHorizontal: 16, paddingBottom: 8 },
-  historyGroup: { marginBottom: 12 },
-  dayTitle: { fontFamily: FontNames.sansBold, fontSize: 13.5, marginTop: 12, marginBottom: 6 },
-  // ── Kosongkan Data & Logout ───────────────────
-  wipeBtn: {
+  charCounter: {
+    fontFamily: FontNames.sansMedium,
+    fontSize: 12,
+    textAlign: 'right',
+  },
+  modalBtnRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
     gap: 10,
-    borderWidth: 1,
-    borderRadius: 16,
-    paddingVertical: 14,
-    marginBottom: 10,
+    marginTop: 6,
   },
-  wipeText: { fontFamily: FontNames.sansSemiBold, fontSize: 14 },
+  modalBtn: {
+    flex: 1,
+  },
   logoutBtn: {
     flexDirection: 'row',
     alignItems: 'center',

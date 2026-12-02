@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { View, Text, StyleSheet, TextInput } from 'react-native';
 import { useTheme } from '@/hooks/useTheme';
 import { FontNames, PAY } from '@/constants/theme';
@@ -24,6 +24,8 @@ export const SellFishSheet: React.FC<SellFishSheetProps> = ({ fish }) => {
   const [metode, setMetode] = useState<string>('Tunai');
   const [bukti, setBukti] = useState<string | null>(null);
   const [catatan, setCatatan] = useState('');
+  const hargaRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const pembeliRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   const numJumlah = parseInt(jumlah, 10) || 0;
   const numHarga = parseFloat(harga) || 0;
@@ -42,12 +44,15 @@ export const SellFishSheet: React.FC<SellFishSheetProps> = ({ fish }) => {
     }
 
     sellFish(fish.id, numJumlah, {
-      harga: numHarga,
-      beli: fish.hargaBeli,
+      harga: Number.isFinite(numHarga) ? numHarga : 0,
+      beli:
+        typeof fish.hargaBeli === 'number' && Number.isFinite(fish.hargaBeli)
+          ? fish.hargaBeli
+          : 0,
       pembeli: pembeli.trim(),
-      metode,
+      metode: metode || 'Tunai',
       catatan: catatan.trim(),
-      bukti: showBuktiField ? bukti : null,
+      bukti: showBuktiField && bukti ? bukti : null,
     });
   };
 
@@ -64,6 +69,9 @@ export const SellFishSheet: React.FC<SellFishSheetProps> = ({ fish }) => {
               value={jumlah}
               onChangeText={setJumlah}
               keyboardType="number-pad"
+              returnKeyType="next"
+              blurOnSubmit={false}
+              onSubmitEditing={() => hargaRef.current?.focus()}
             />
           </Field>
         </View>
@@ -71,6 +79,7 @@ export const SellFishSheet: React.FC<SellFishSheetProps> = ({ fish }) => {
         <View style={styles.half}>
           <Field label="Harga jual (per ekor)" required>
             <TextInput
+              ref={hargaRef}
               style={[
                 styles.input,
                 { backgroundColor: theme.surface, borderColor: theme.line, color: theme.ink },
@@ -78,6 +87,9 @@ export const SellFishSheet: React.FC<SellFishSheetProps> = ({ fish }) => {
               value={harga}
               onChangeText={setHarga}
               keyboardType="number-pad"
+              returnKeyType="next"
+              blurOnSubmit={false}
+              onSubmitEditing={() => pembeliRef.current?.focus()}
             />
           </Field>
         </View>
@@ -91,6 +103,7 @@ export const SellFishSheet: React.FC<SellFishSheetProps> = ({ fish }) => {
 
       <Field label="Nama pembeli" required>
         <TextInput
+          ref={pembeliRef}
           style={[
             styles.input,
             { backgroundColor: theme.surface, borderColor: theme.line, color: theme.ink },
@@ -99,6 +112,8 @@ export const SellFishSheet: React.FC<SellFishSheetProps> = ({ fish }) => {
           onChangeText={setPembeli}
           placeholder="Nama pembeli"
           placeholderTextColor={theme.muted}
+          autoCapitalize="words"
+          returnKeyType="done"
         />
       </Field>
 

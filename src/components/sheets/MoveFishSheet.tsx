@@ -65,6 +65,8 @@ export const MoveFishSheet: React.FC<MoveFishSheetProps> = ({ fish }) => {
           value={jumlah}
           onChangeText={setJumlah}
           keyboardType="number-pad"
+          returnKeyType="done"
+          onSubmitEditing={handleSubmit}
         />
       </Field>
 

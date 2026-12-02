@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { View, Text, StyleSheet, TextInput } from 'react-native';
 import { useTheme } from '@/hooks/useTheme';
 import { FontNames } from '@/constants/theme';
@@ -17,6 +17,7 @@ export const EditPondSheet: React.FC<EditPondSheetProps> = ({ pond }) => {
 
   const [name, setName] = useState(pond.name);
   const [lokasi, setLokasi] = useState(pond.lokasi);
+  const lokasiRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   const handleSubmit = () => {
     if (!name.trim()) {
@@ -36,18 +37,26 @@ export const EditPondSheet: React.FC<EditPondSheetProps> = ({ pond }) => {
           ]}
           value={name}
           onChangeText={setName}
+          autoCapitalize="words"
+          returnKeyType="next"
+          blurOnSubmit={false}
+          onSubmitEditing={() => lokasiRef.current?.focus()}
         />
       </Field>
 
 
       <Field label="Lokasi kolam">
         <TextInput
+          ref={lokasiRef}
           style={[
             styles.input,
             { backgroundColor: theme.surface, borderColor: theme.line, color: theme.ink },
           ]}
           value={lokasi}
           onChangeText={setLokasi}
+          autoCapitalize="sentences"
+          returnKeyType="done"
+          onSubmitEditing={handleSubmit}
         />
       </Field>
 

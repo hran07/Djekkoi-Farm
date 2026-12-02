@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  ActivityIndicator,
   TouchableOpacity,
   Text,
   StyleSheet,
@@ -18,6 +19,7 @@ interface ButtonProps {
   size?: ButtonSize;
   wide?: boolean;
   disabled?: boolean;
+  loading?: boolean;
   onPress: () => void;
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
@@ -25,11 +27,31 @@ interface ButtonProps {
   accessibilityLabel?: string;
 }
 
+function extractPlainText(node: React.ReactNode): string | null {
+  if (typeof node === 'string' || typeof node === 'number') {
+    return String(node);
+  }
+  if (node === null || node === undefined || typeof node === 'boolean') {
+    return '';
+  }
+  if (Array.isArray(node)) {
+    const parts: string[] = [];
+    for (const item of node) {
+      const part = extractPlainText(item);
+      if (part === null) return null;
+      parts.push(part);
+    }
+    return parts.join('');
+  }
+  return null;
+}
+
 export const Button: React.FC<ButtonProps> = ({
   variant = 'default',
   size = 'md',
   wide = false,
   disabled = false,
+  loading = false,
   onPress,
   children,
   style,
@@ -78,30 +100,38 @@ export const Button: React.FC<ButtonProps> = ({
     return theme.ink;
   };
 
-  const isStringChild = typeof children === 'string';
+  const isDisabled = disabled || loading;
+  const plainText = extractPlainText(children);
+  const textColor = getTextColor();
 
   return (
     <TouchableOpacity
-      style={[styles.btn, getContainerStyle(), style]}
+      style={[
+        styles.btn,
+        getContainerStyle(),
+        isDisabled && { opacity: 0.6 },
+        style,
+      ]}
       onPress={onPress}
-      disabled={disabled}
+      disabled={isDisabled}
       accessibilityRole="button"
       accessibilityLabel={
-        accessibilityLabel || (isStringChild ? (children as string) : undefined)
+        accessibilityLabel || (plainText !== null ? plainText : undefined)
       }
     >
-      {isStringChild ? (
+      {loading && <ActivityIndicator size="small" color={textColor} />}
+      {plainText !== null ? (
         <Text
           style={[
             styles.text,
             {
-              color: getTextColor(),
+              color: textColor,
               fontSize: size === 'sm' ? 13.5 : 14.5,
             },
             textStyle,
           ]}
         >
-          {children}
+          {plainText}
         </Text>
       ) : (
         children

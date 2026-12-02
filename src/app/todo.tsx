@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -70,6 +70,15 @@ export default function TodoScreen() {
   const [newTitle, setNewTitle] = useState('');
   const [newPeriod, setNewPeriod] = useState<TodoPeriod>('harian');
   const [isSaving, setIsSaving] = useState(false);
+  const todoInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+
+  useEffect(() => {
+    if (!isAddSheetOpen) return;
+    const timer = setTimeout(() => {
+      todoInputRef.current?.focus();
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [isAddSheetOpen]);
 
   // Hitung ulang status setiap kali halaman difokuskan kembali
   useFocusEffect(
@@ -469,6 +478,7 @@ export default function TodoScreen() {
 
           <Field label="Aktivitas Perawatan" required>
             <TextInput
+              ref={todoInputRef}
               style={[
                 styles.sheetInput,
                 {
@@ -482,7 +492,10 @@ export default function TodoScreen() {
               placeholder="mis. Cek kualitas & kadar garam air"
               placeholderTextColor={theme.muted}
               maxLength={80}
-              autoFocus
+              autoCapitalize="sentences"
+              returnKeyType="done"
+              onSubmitEditing={handleSaveTodo}
+              editable={!isSaving}
             />
             <Text style={[styles.charCounter, { color: theme.muted }]}>
               {newTitle.length}/80 karakter
@@ -493,10 +506,11 @@ export default function TodoScreen() {
             variant="pri"
             wide
             onPress={handleSaveTodo}
+            loading={isSaving}
             disabled={isSaving || !newTitle.trim()}
             style={{ marginTop: 8 }}
           >
-            {isSaving ? 'Menyimpan...' : 'Simpan Aktivitas'}
+            Simpan Aktivitas
           </Button>
         </View>
       </BottomSheet>

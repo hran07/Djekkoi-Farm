@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, TextInput } from 'react-native';
 import { useTheme } from '@/hooks/useTheme';
 import { FontNames } from '@/constants/theme';
@@ -12,6 +12,15 @@ export const AddPondSheet: React.FC = () => {
 
   const [name, setName] = useState('');
   const [lokasi, setLokasi] = useState('');
+  const nameRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const lokasiRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      nameRef.current?.focus();
+    }, 180);
+    return () => clearTimeout(timer);
+  }, []);
 
   const handleSubmit = () => {
     if (!name.trim()) {
@@ -25,6 +34,7 @@ export const AddPondSheet: React.FC = () => {
     <View style={styles.container}>
       <Field label="Nama / nomor kolam" required>
         <TextInput
+          ref={nameRef}
           style={[
             styles.input,
             { backgroundColor: theme.surface, borderColor: theme.line, color: theme.ink },
@@ -33,12 +43,17 @@ export const AddPondSheet: React.FC = () => {
           onChangeText={setName}
           placeholder="mis. Kolam A3"
           placeholderTextColor={theme.muted}
+          autoCapitalize="words"
+          returnKeyType="next"
+          blurOnSubmit={false}
+          onSubmitEditing={() => lokasiRef.current?.focus()}
         />
       </Field>
 
 
       <Field label="Lokasi kolam">
         <TextInput
+          ref={lokasiRef}
           style={[
             styles.input,
             { backgroundColor: theme.surface, borderColor: theme.line, color: theme.ink },
@@ -47,6 +62,9 @@ export const AddPondSheet: React.FC = () => {
           onChangeText={setLokasi}
           placeholder="mis. Halaman belakang"
           placeholderTextColor={theme.muted}
+          autoCapitalize="sentences"
+          returnKeyType="done"
+          onSubmitEditing={handleSubmit}
         />
       </Field>
 

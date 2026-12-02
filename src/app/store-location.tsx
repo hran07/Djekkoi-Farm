@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -245,7 +244,7 @@ export default function StoreLocationScreen() {
   return (
     <KeyboardAvoidingView
       style={[styles.container, { backgroundColor: theme.bg }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior="padding"
     >
       {/* ── Header ── */}
       <View style={[styles.header, { paddingTop: insets.top + 8, borderBottomColor: theme.line }]}>
@@ -270,6 +269,7 @@ export default function StoreLocationScreen() {
       <ScrollView
         contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 24 }]}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
       >
         {/* ── Form Nama & Pencarian ── */}
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>

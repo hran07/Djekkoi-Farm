@@ -3,7 +3,13 @@ import {
   getApps,
   getApp,
 } from 'firebase/app';
-import { getFirestore, enableNetwork, disableNetwork } from 'firebase/firestore';
+import {
+  initializeFirestore,
+  getFirestore,
+  enableNetwork,
+  disableNetwork,
+  Firestore,
+} from 'firebase/firestore';
 import {
   initializeAuth,
   getAuth,
@@ -24,7 +30,14 @@ const firebaseConfig = {
 };
 
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
-export const db = getFirestore(app);
+
+let dbInstance: Firestore;
+try {
+  dbInstance = initializeFirestore(app, { ignoreUndefinedProperties: true });
+} catch {
+  dbInstance = getFirestore(app);
+}
+export const db = dbInstance;
 
 let reconnectPromise: Promise<void> | null = null;
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -34,6 +34,7 @@ export const AddFishSheet: React.FC<AddFishSheetProps> = ({ defaultPondId }) => 
   const [ukuran, setUkuran] = useState('');
   const [grade, setGrade] = useState<string>('A');
   const [asal, setAsal] = useState('');
+  const hargaJualRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [kelamin, setKelamin] = useState<string>('Belum diketahui');
   const [kondisi, setKondisi] = useState<string>('Sehat');
   const [hargaBeli, setHargaBeli] = useState('');
@@ -244,6 +245,9 @@ export const AddFishSheet: React.FC<AddFishSheetProps> = ({ defaultPondId }) => 
               keyboardType="number-pad"
               placeholder="0"
               placeholderTextColor={theme.muted}
+              returnKeyType="next"
+              blurOnSubmit={false}
+              onSubmitEditing={() => hargaJualRef.current?.focus()}
             />
           </Field>
         </View>
@@ -251,6 +255,7 @@ export const AddFishSheet: React.FC<AddFishSheetProps> = ({ defaultPondId }) => 
         <View style={styles.half}>
           <Field label="Harga jual (per ekor)" required>
             <TextInput
+              ref={hargaJualRef}
               style={[
                 styles.input,
                 { backgroundColor: theme.surface, borderColor: theme.line, color: theme.ink },
@@ -260,6 +265,7 @@ export const AddFishSheet: React.FC<AddFishSheetProps> = ({ defaultPondId }) => 
               keyboardType="number-pad"
               placeholder="0"
               placeholderTextColor={theme.muted}
+              returnKeyType="done"
             />
           </Field>
         </View>

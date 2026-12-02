@@ -115,6 +115,10 @@ function getProjectId(): string | undefined {
   return (fromExtra as string | undefined) ?? Constants.easConfig?.projectId ?? undefined;
 }
 
+const NETWORK_ERROR_PATTERN =
+  /unknownhost|unable to resolve host|network request failed|timeout|enotfound|econnrefused|eai_again|network error/i;
+const FIREBASE_CONFIG_ERROR_PATTERN = /firebaseapp|fcm|google-services/i;
+
 /** Mengambil Expo Push Token (izin harus sudah diberikan). Mengembalikan null bila gagal. */
 async function fetchExpoPushToken(): Promise<string | null> {
   const projectId = getProjectId();
@@ -130,12 +134,19 @@ async function fetchExpoPushToken(): Promise<string | null> {
     return data;
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
-    const firebaseHint =
-      Platform.OS === 'android'
-        ? ' Kemungkinan penyebab: Firebase belum diinisialisasi pada build Android ' +
-          '(google-services.json belum terpasang di build; pastikan file tersedia dan rebuild development build).'
-        : '';
-    console.error(`[notifications] Gagal mengambil Expo Push Token: ${message}.${firebaseHint}`, err);
+    if (NETWORK_ERROR_PATTERN.test(message)) {
+      console.log(
+        `[notifications] Gagal mengambil Expo Push Token (jaringan/DNS belum siap): ${message}`,
+      );
+    } else if (Platform.OS === 'android' && FIREBASE_CONFIG_ERROR_PATTERN.test(message)) {
+      console.warn(
+        `[notifications] Gagal mengambil Expo Push Token: ${message}. ` +
+          'Kemungkinan penyebab: Firebase belum diinisialisasi pada build Android ' +
+          '(google-services.json belum terpasang di build; pastikan file tersedia dan rebuild development build).',
+      );
+    } else {
+      console.warn(`[notifications] Gagal mengambil Expo Push Token: ${message}`);
+    }
     return null;
   }
 }

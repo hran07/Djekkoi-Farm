@@ -1,12 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
   TextInput,
   StyleSheet,
   TouchableOpacity,
+  TouchableWithoutFeedback,
+  Keyboard,
   KeyboardAvoidingView,
-  Platform,
   ScrollView,
   ActivityIndicator,
 } from 'react-native';
@@ -33,6 +34,9 @@ export default function RegisterScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const emailRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const passwordRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const confirmPasswordRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   // State Verifikasi Email
   const [isRegistered, setIsRegistered] = useState(false);
@@ -99,7 +103,7 @@ export default function RegisterScreen() {
   return (
     <KeyboardAvoidingView
       style={[styles.container, { backgroundColor: theme.bg }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior="padding"
     >
       <ScrollView
         contentContainerStyle={[
@@ -111,7 +115,10 @@ export default function RegisterScreen() {
         ]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
       >
+        <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
+          <View>
         {/* Brand Header */}
         <View style={styles.brandHeader}>
           <Logo size={56} />
@@ -264,6 +271,9 @@ export default function RegisterScreen() {
                     if (errorMessage) setErrorMessage(null);
                   }}
                   autoCapitalize="words"
+                  returnKeyType="next"
+                  blurOnSubmit={false}
+                  onSubmitEditing={() => emailRef.current?.focus()}
                 />
               </View>
             </Field>
@@ -281,6 +291,7 @@ export default function RegisterScreen() {
                   <Path d="M22 6l-10 7L2 6" strokeLinecap="round" strokeLinejoin="round" />
                 </Svg>
                 <TextInput
+                  ref={emailRef}
                   style={[styles.input, { color: theme.ink }]}
                   placeholder="nama@email.com"
                   placeholderTextColor={theme.muted}
@@ -292,6 +303,9 @@ export default function RegisterScreen() {
                   keyboardType="email-address"
                   autoCapitalize="none"
                   autoCorrect={false}
+                  returnKeyType="next"
+                  blurOnSubmit={false}
+                  onSubmitEditing={() => passwordRef.current?.focus()}
                 />
               </View>
             </Field>
@@ -309,6 +323,7 @@ export default function RegisterScreen() {
                   <Path d="M7 11V7a5 5 0 0110 0v4" strokeLinecap="round" />
                 </Svg>
                 <TextInput
+                  ref={passwordRef}
                   style={[styles.input, { color: theme.ink }]}
                   placeholder="Buat kata sandi baru"
                   placeholderTextColor={theme.muted}
@@ -319,6 +334,10 @@ export default function RegisterScreen() {
                   }}
                   secureTextEntry={!showPassword}
                   autoCapitalize="none"
+                  autoCorrect={false}
+                  returnKeyType="next"
+                  blurOnSubmit={false}
+                  onSubmitEditing={() => confirmPasswordRef.current?.focus()}
                 />
                 <TouchableOpacity
                   onPress={() => setShowPassword(!showPassword)}
@@ -356,6 +375,7 @@ export default function RegisterScreen() {
                   <Path d="M7 11V7a5 5 0 0110 0v4" strokeLinecap="round" />
                 </Svg>
                 <TextInput
+                  ref={confirmPasswordRef}
                   style={[styles.input, { color: theme.ink }]}
                   placeholder="Ulangi kata sandi Anda"
                   placeholderTextColor={theme.muted}
@@ -366,6 +386,9 @@ export default function RegisterScreen() {
                   }}
                   secureTextEntry={!showPassword}
                   autoCapitalize="none"
+                  autoCorrect={false}
+                  returnKeyType="done"
+                  onSubmitEditing={handleRegister}
                 />
               </View>
             </Field>
@@ -398,6 +421,8 @@ export default function RegisterScreen() {
             </View>
           </View>
         )}
+          </View>
+        </TouchableWithoutFeedback>
       </ScrollView>
     </KeyboardAvoidingView>
   );

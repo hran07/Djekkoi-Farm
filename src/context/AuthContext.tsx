@@ -33,6 +33,7 @@ interface AuthContextType {
   resendVerificationEmail: (email: string, pass: string) => Promise<void>;
   logout: () => Promise<void>;
   updateStoreLocation: (store: StoreLocation | null) => Promise<void>;
+  updateUsername: (name: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
@@ -302,6 +303,43 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     });
   };
 
+  const updateUsername = async (name: string): Promise<void> => {
+    const trimmed = name.trim();
+    if (trimmed.length < 3 || trimmed.length > 30) {
+      throw new Error("Username harus terdiri dari 3–30 karakter.");
+    }
+    if (!user || !auth.currentUser) {
+      throw new Error("Pengguna belum login.");
+    }
+
+    // 1. Perbarui Firebase Auth displayName & Firestore users/{uid}
+    await updateProfile(auth.currentUser, { displayName: trimmed });
+    await setDoc(doc(db, "users", user.uid), { name: trimmed }, { merge: true });
+
+    // 2. Perbarui state profile lokal agar UI langsung berubah tanpa login ulang
+    setProfile((prev) => (prev ? { ...prev, name: trimmed } : prev));
+
+    // 3. Batch-update sellerName pada semua produk marketplace milik user
+    const q = query(
+      collection(db, "marketplace_products"),
+      where("userId", "==", user.uid),
+    );
+    const snap = await getDocs(q);
+    const docs = snap.docs;
+    const CHUNK_SIZE = 490;
+    for (let i = 0; i < docs.length; i += CHUNK_SIZE) {
+      const chunk = docs.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const docSnap of chunk) {
+        batch.update(docSnap.ref, {
+          sellerName: trimmed,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+      await batch.commit();
+    }
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -314,6 +352,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         resendVerificationEmail,
         logout,
         updateStoreLocation,
+        updateUsername,
       }}
     >
       {children}

@@ -9,7 +9,7 @@ import { useAuth } from '@/context/AuthContext';
 
 export const SettingsSheet: React.FC = () => {
   const theme = useTheme();
-  const { openSheet, closeSheet, wipeData, clearStore } = useStore();
+  const { openSheet, closeSheet, clearStore } = useStore();
   const { profile, user, logout } = useAuth();
 
   const handleLogoutPress = () => {
@@ -22,15 +22,6 @@ export const SettingsSheet: React.FC = () => {
         clearStore();
         await logout();
       },
-    });
-  };
-
-  const handleWipePress = () => {
-    openSheet('confirm', {
-      title: 'Konfirmasi Hapus Data',
-      message: 'Semua ikan, kolam, dan riwayat di akun ini akan dihapus permanen. Tindakan ini tidak bisa dibatalkan.',
-      confirmLabel: 'Ya, hapus semua',
-      onConfirm: wipeData,
     });
   };
 
@@ -72,10 +63,6 @@ export const SettingsSheet: React.FC = () => {
         style={[styles.logoutBtn, { borderColor: theme.line, borderWidth: 1 }]}
       >
         Keluar dari Akun (Logout)
-      </Button>
-
-      <Button variant="red" wide onPress={handleWipePress} style={styles.wipeBtn}>
-        Kosongkan data akun ini
       </Button>
     </View>
   );
@@ -137,9 +124,6 @@ const styles = StyleSheet.create({
   },
   logoutBtn: {
     marginTop: 4,
-  },
-  wipeBtn: {
-    marginTop: 2,
   },
 });
 

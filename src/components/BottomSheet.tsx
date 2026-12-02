@@ -1,19 +1,19 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   Modal,
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
-  KeyboardAvoidingView,
-  Platform,
   ScrollView,
+  TextInput,
   TouchableWithoutFeedback,
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { useTheme } from '@/hooks/useTheme';
+import { useKeyboardHeight } from '@/hooks/useKeyboardHeight';
 import { FontNames } from '@/constants/theme';
 import { Toast } from './Toast';
 
@@ -33,17 +33,46 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
+  const keyboardHeight = useKeyboardHeight();
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const scrollOffsetRef = useRef(0);
 
-  const maxSheetHeight = Math.floor(windowHeight * 0.92);
+  const maxSheetHeight = Math.min(
+    Math.floor(windowHeight * 0.92),
+    Math.max(220, windowHeight - keyboardHeight - insets.top)
+  );
+
+  // Pastikan input yang sedang fokus selalu terlihat di atas keyboard
+  useEffect(() => {
+    if (!visible || keyboardHeight <= 0) return;
+    const timer = setTimeout(() => {
+      const focused = TextInput.State.currentlyFocusedInput?.();
+      if (!focused || typeof focused.measureInWindow !== 'function') return;
+      focused.measureInWindow((_x, y, _w, h) => {
+        const inputBottom = y + h;
+        const visibleBottom = windowHeight - keyboardHeight - 16;
+        if (inputBottom > visibleBottom) {
+          const delta = inputBottom - visibleBottom;
+          scrollViewRef.current?.scrollTo({
+            y: Math.max(0, scrollOffsetRef.current + delta),
+            animated: true,
+          });
+        }
+      });
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [visible, keyboardHeight, windowHeight]);
 
   return (
     <Modal
       visible={visible}
       transparent
       animationType="slide"
+      statusBarTranslucent
+      navigationBarTranslucent
       onRequestClose={onClose}
     >
-      <View style={styles.container}>
+      <View style={[styles.container, { paddingBottom: keyboardHeight }]}>
         {/* Backdrop overlay for closing modal on outside tap */}
         <TouchableWithoutFeedback onPress={onClose}>
           <View style={styles.backdropOverlay} />
@@ -56,7 +85,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             {
               maxHeight: maxSheetHeight,
               backgroundColor: theme.bg,
-              paddingBottom: Math.max(insets.bottom, 18),
+              paddingBottom: keyboardHeight > 0 ? 12 : Math.max(insets.bottom, 18),
             },
           ]}
         >
@@ -84,21 +113,22 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             </TouchableOpacity>
           </View>
 
-          {/* Content with Keyboard Avoiding */}
-          <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-            style={styles.keyboardView}
+          {/* Content */}
+          <ScrollView
+            ref={scrollViewRef}
+            style={styles.body}
+            contentContainerStyle={styles.bodyContent}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            showsVerticalScrollIndicator={true}
+            nestedScrollEnabled={true}
+            scrollEventThrottle={16}
+            onScroll={(e) => {
+              scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
+            }}
           >
-            <ScrollView
-              style={styles.body}
-              contentContainerStyle={styles.bodyContent}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={true}
-              nestedScrollEnabled={true}
-            >
-              {children}
-            </ScrollView>
-          </KeyboardAvoidingView>
+            {children}
+          </ScrollView>
         </View>
 
         <Toast inModal />

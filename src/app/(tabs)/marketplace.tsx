@@ -568,15 +568,6 @@ export default function MarketplaceScreen() {
             >
               <Text style={styles.gradeTagText}>Grade {product.grade}</Text>
             </View>
-            <View
-              style={[
-                styles.mktLiveTag,
-                { backgroundColor: 'rgba(23, 163, 74, 0.88)' },
-              ]}
-            >
-              <View style={styles.liveDot} />
-              <Text style={styles.mktLiveText}>Dijual</Text>
-            </View>
           </View>
         </View>
 
