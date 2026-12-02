@@ -42,6 +42,12 @@ example
 /ios
 /android
 
+# Firebase Android client config (google-services.json):
+# Sengaja TIDAK di-gitignore karena file yang di-gitignore tidak ikut terunggah
+# ke EAS Build, yang akan menggagalkan build Android. File ini hanya berisi
+# konfigurasi klien publik Firebase. Jika ingin menyimpannya di luar repo,
+# gunakan EAS file environment variable GOOGLE_SERVICES_JSON sebagai gantinya.
+
 # notification-server (push notification) — JANGAN commit rahasia
 notification-server/.env
 notification-server/serviceAccountKey.json

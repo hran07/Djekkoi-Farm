@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "354691461632",
+    "project_id": "djekkoi-farm",
+    "storage_bucket": "djekkoi-farm.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:354691461632:android:a5205163ea0ac0843c9ee5",
+        "android_client_info": {
+          "package_name": "com.djekkoifarm.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDzvWjyyNQqfUVWlLvxbAxdncwIG4j0jVc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

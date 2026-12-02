@@ -13,4 +13,12 @@ const withMapsApiKey = (config) =>
     return c;
   });
 
-export default ({ config }) => withMapsApiKey({ ...config });
+export default ({ config }) =>
+  withMapsApiKey({
+    ...config,
+    android: {
+      ...config.android,
+      googleServicesFile:
+        process.env.GOOGLE_SERVICES_JSON ?? "./google-services.json",
+    },
+  });

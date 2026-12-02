@@ -36,6 +36,7 @@ const MAX_TITLE_LENGTH = 100;
 const MAX_BODY_LENGTH = 500;
 const MAX_DATA_BYTES = 2000;
 const LISTENER_RETRY_MS = 5000;
+const RECEIPT_CHECK_DELAY_MS = 15000;
 
 function fail(message) {
   console.error(`[server] ${message}`);
@@ -120,11 +121,68 @@ async function removeToken(uid, token) {
 }
 
 /**
- * Mengirim daftar pesan Expo. `entries` = [{ uid, token, message }].
- * Mengembalikan semua ticket. Token dengan error DeviceNotRegistered dihapus dari Firestore.
+ * Menjadwalkan pengecekan Expo Push Receipt secara asinkron (~15 detik)
+ * agar tidak memblokir listener Firestore atau respons HTTP.
+ * Hanya mencatat metadata (tanpa isi pesan atau token lengkap).
  */
-async function sendEntries(entries) {
+function scheduleReceiptCheck(entryByReceiptId, contextLabel) {
+  const receiptIds = [...entryByReceiptId.keys()];
+  if (receiptIds.length === 0) return;
+
+  setTimeout(async () => {
+    try {
+      const chunks = expo.chunkPushNotificationReceiptIds(receiptIds);
+      let okCount = 0;
+      let errorCount = 0;
+
+      for (const chunk of chunks) {
+        let receipts = {};
+        try {
+          receipts = await expo.getPushNotificationReceiptsAsync(chunk);
+        } catch (err) {
+          console.error(`[push] gagal mengambil receipt (${contextLabel}):`, err.message);
+          continue;
+        }
+
+        for (const [receiptId, receipt] of Object.entries(receipts || {})) {
+          if (!receipt) continue;
+          if (receipt.status === 'ok') {
+            okCount += 1;
+            continue;
+          }
+          if (receipt.status === 'error') {
+            errorCount += 1;
+            const code = receipt.details && receipt.details.error;
+            console.error(
+              `[push] receipt error (${contextLabel}): id=${receiptId.slice(0, 8)}… error=${code || 'tidak_diketahui'} message=${receipt.message || '-'}`,
+            );
+            if (code === 'DeviceNotRegistered') {
+              const entry = entryByReceiptId.get(receiptId);
+              if (entry && entry.uid) {
+                await removeToken(entry.uid, entry.token);
+              }
+            }
+          }
+        }
+      }
+
+      console.log(
+        `[push] receipt (${contextLabel}): total=${receiptIds.length} ok=${okCount} error=${errorCount}`,
+      );
+    } catch (err) {
+      console.error(`[push] error saat cek receipt (${contextLabel}):`, err.message);
+    }
+  }, RECEIPT_CHECK_DELAY_MS);
+}
+
+/**
+ * Mengirim daftar pesan Expo. `entries` = [{ uid, token, message }].
+ * Mengembalikan semua ticket dan menjadwalkan pengecekan receipt di latar belakang.
+ * Token dengan error DeviceNotRegistered dihapus dari Firestore.
+ */
+async function sendEntries(entries, contextLabel = 'push') {
   const allTickets = [];
+  const entryByReceiptId = new Map();
   const chunks = expo.chunkPushNotifications(entries.map((e) => e.message));
   let offset = 0;
 
@@ -141,7 +199,9 @@ async function sendEntries(entries) {
       const ticket = tickets[i];
       const entry = entries[offset + i];
       allTickets.push(ticket);
-      if (ticket.status === 'error') {
+      if (ticket.status === 'ok' && ticket.id && entry) {
+        entryByReceiptId.set(ticket.id, entry);
+      } else if (ticket.status === 'error') {
         const code = ticket.details && ticket.details.error;
         if (code === 'DeviceNotRegistered' && entry && entry.uid) {
           await removeToken(entry.uid, entry.token);
@@ -152,6 +212,8 @@ async function sendEntries(entries) {
     }
     offset += chunk.length;
   }
+
+  scheduleReceiptCheck(entryByReceiptId, contextLabel);
   return allTickets;
 }
 
@@ -203,7 +265,7 @@ async function notifyNewMessage(conversationId, data) {
     return;
   }
 
-  const tickets = await sendEntries(entries);
+  const tickets = await sendEntries(entries, `conv=${conversationId}`);
   const { ok, error } = summarize(tickets);
   console.log(
     `[push] conv=${conversationId} penerima=${recipients.length} token=${entries.length} ok=${ok} error=${error}`,
@@ -352,7 +414,7 @@ app.post('/send', async (req, res) => {
       return res.status(404).json({ ok: false, error: 'Tidak ada token tujuan yang valid' });
     }
 
-    const tickets = await sendEntries(entries);
+    const tickets = await sendEntries(entries, 'send');
     const { ok, error } = summarize(tickets);
     console.log(`[send] token=${entries.length} ok=${ok} error=${error}`);
     return res.json({ ok: true, tickets });

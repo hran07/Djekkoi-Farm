@@ -128,8 +128,14 @@ async function fetchExpoPushToken(): Promise<string | null> {
   try {
     const { data } = await Notifications.getExpoPushTokenAsync({ projectId });
     return data;
-  } catch (err: any) {
-    console.warn('[notifications] Gagal mengambil Expo Push Token:', err?.message || err);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    const firebaseHint =
+      Platform.OS === 'android'
+        ? ' Kemungkinan penyebab: Firebase belum diinisialisasi pada build Android ' +
+          '(google-services.json belum terpasang di build; pastikan file tersedia dan rebuild development build).'
+        : '';
+    console.error(`[notifications] Gagal mengambil Expo Push Token: ${message}.${firebaseHint}`, err);
     return null;
   }
 }

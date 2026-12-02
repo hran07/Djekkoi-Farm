@@ -61,14 +61,24 @@ Cek: `curl http://127.0.0.1:3001/health` → `{"ok":true}`
   mengirim notifikasi ke peserta yang **bukan** `lastSenderId`.
 - Judul notifikasi = nama pengirim, isi = `lastMessage` dipotong maks. 100 karakter.
   Payload `data` hanya `{ screen: 'chat', conversationId }` (isi pesan tidak dimasukkan ke `data`).
-- Bila Expo melaporkan `DeviceNotRegistered`, token tersebut dihapus dari `push_tokens/{uid}`.
+- Bila Expo melaporkan `DeviceNotRegistered` (baik di ticket maupun saat pengecekan receipt ~15 detik setelah kirim), token tersebut dihapus dari `push_tokens/{uid}`.
+- Setelah mengirim, server menjadwalkan pengecekan **Expo Push Receipt** secara non-blocking (~15 detik kemudian) untuk memastikan status pengiriman sebenarnya ke FCM/APNs.
 - Bila listener Firestore error, server mencoba memasangnya ulang setelah 5 detik.
-- Log hanya berisi metadata (conversationId, jumlah token, status ticket) — **bukan** isi pesan atau token lengkap.
+- Log hanya berisi metadata (conversationId, jumlah token, status ticket/receipt) — **bukan** isi pesan atau token lengkap.
 
 > **Penting:** pesan yang dikirim saat server **mati** TIDAK dinotifikasi ulang setelah server menyala
 > kembali (baseline mengabaikan semua data yang sudah ada). Pastikan server menyala selama demo/pengujian.
 
-## 4. Endpoint manual `POST /send`
+## 4. Troubleshooting
+
+| Log di server | Penyebab & Langkah Perbaikan |
+| --- | --- |
+| `[push] conv=... token=0 (dilewati)` | Token belum tersimpan di `push_tokens/{uid}`. Pastikan `google-services.json` terpasang (root project atau `GOOGLE_SERVICES_JSON` di EAS), development build sudah dibangun ulang, dan app dijalankan di **HP fisik** memakai **development build** (bukan Expo Go). Cek log `[notifications]` di app. |
+| `[push] ... ok=1` tapi HP tidak bunyi | Ticket `ok` hanya berarti diterima Expo, bukan sampai ke HP. Cek log `[push] receipt error` (~15 detik setelah kirim) untuk error seperti `InvalidCredentials` / `MismatchSenderId` (cek kredensial FCM V1 di EAS), lalu cek izin notifikasi & optimasi baterai di HP. |
+
+> **Catatan Rebuild App:** Development build (`eas build --profile development --platform android`) hanya perlu diulang saat ada perubahan native (package native, plugin/permission di `app.json`, atau `google-services.json`). Perubahan JS/TS cukup lewat `npx expo start --dev-client`.
+
+## 5. Endpoint manual `POST /send`
 
 Header wajib `x-api-key` sama dengan `SERVER_API_KEY`; jika tidak cocok → **401**.
 
@@ -96,7 +106,7 @@ curl -X POST http://127.0.0.1:3001/send \
 Tanpa header `x-api-key` (atau salah) → `401 {"ok":false,"error":"API key tidak valid"}`.
 Respons sukses: `{"ok":true,"tickets":[{"status":"ok","id":"..."}]}`.
 
-## 5. Catatan keamanan
+## 6. Catatan keamanan
 
 - File service account memberi akses **penuh** ke project Firebase. **Jangan** di-commit, dibagikan,
   atau dikirim lewat chat. `.gitignore` di root sudah mengecualikan `notification-server/.env` dan
