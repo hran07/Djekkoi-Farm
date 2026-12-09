@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
@@ -15,6 +16,8 @@ import { Field } from '../Field';
 import { Select } from '../Select';
 import { PhotoField } from '../PhotoField';
 import { Button } from '../Button';
+
+export const ADD_FISH_DRAFT_KEY = 'djekkoi.draft.addFish';
 
 interface AddFishSheetProps {
   defaultPondId?: string;
@@ -42,6 +45,43 @@ export const AddFishSheet: React.FC<AddFishSheetProps> = ({ defaultPondId }) => 
   const [kolamId, setKolamId] = useState(initialPondId);
   const [catatan, setCatatan] = useState('');
   const [display, setDisplay] = useState(true);
+  const draftLoadedRef = useRef(false);
+  const submittedRef = useRef(false);
+
+  // Pulihkan draft form AddFishSheet dari AsyncStorage saat sheet dibuka (tanpa foto/data sensitif)
+  useEffect(() => {
+    let mounted = true;
+    AsyncStorage.getItem(ADD_FISH_DRAFT_KEY)
+      .then((raw) => {
+        if (!mounted || !raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          if (typeof parsed.varietas === 'string') setVarietas(parsed.varietas);
+          if (typeof parsed.jumlah === 'string' && parsed.jumlah) setJumlah(parsed.jumlah);
+          if (typeof parsed.ukuran === 'string') setUkuran(parsed.ukuran);
+          if (typeof parsed.grade === 'string' && (GRADES as readonly string[]).includes(parsed.grade)) {
+            setGrade(parsed.grade);
+          }
+          if (typeof parsed.asal === 'string') setAsal(parsed.asal);
+          if (typeof parsed.hargaBeli === 'string') setHargaBeli(parsed.hargaBeli);
+          if (typeof parsed.hargaJual === 'string') setHargaJual(parsed.hargaJual);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (mounted) draftLoadedRef.current = true;
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Simpan draft otomatis saat input berubah
+  useEffect(() => {
+    if (!draftLoadedRef.current || submittedRef.current) return;
+    const draft = { varietas, jumlah, ukuran, grade, asal, hargaBeli, hargaJual };
+    AsyncStorage.setItem(ADD_FISH_DRAFT_KEY, JSON.stringify(draft)).catch(() => {});
+  }, [varietas, jumlah, ukuran, grade, asal, hargaBeli, hargaJual]);
 
   useEffect(() => {
     if (state.ponds.length === 0) {
@@ -93,6 +133,9 @@ export const AddFishSheet: React.FC<AddFishSheetProps> = ({ defaultPondId }) => 
       showToast('Pilih kolam terlebih dahulu');
       return;
     }
+
+    submittedRef.current = true;
+    AsyncStorage.removeItem(ADD_FISH_DRAFT_KEY).catch(() => {});
 
     addFish({
       foto,

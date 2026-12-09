@@ -18,6 +18,7 @@ import {
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { StoreProvider } from '@/context/StoreContext';
 import { ThemeProvider } from '@/context/ThemeContext';
+import { useAppLifecycle } from '@/hooks/useAppLifecycle';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
 import { useTheme } from '@/hooks/useTheme';
 
@@ -45,6 +46,8 @@ function RootNavigator() {
 
   // Push notification: registrasi token + deep link saat notifikasi diketuk
   usePushNotifications();
+  // App lifecycle: simpan filter saat background & refresh data saat kembali active
+  useAppLifecycle();
 
   if (isLoading) {
     return (

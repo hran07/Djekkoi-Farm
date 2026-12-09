@@ -1,3 +1,4 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useAuth } from "@/context/AuthContext";
 import { db } from "@/lib/firebase";
 import { fLabel, uid } from "@/lib/format";
@@ -66,6 +67,8 @@ interface StoreContextType {
   setHistoryFilter: (h: string) => void;
   periodFilter: number;
   setPeriodFilter: (p: number) => void;
+  filtersHydrated: boolean;
+  persistFilters: () => Promise<void>;
 
   // Toast State
   toastMessage: string | null;
@@ -112,6 +115,11 @@ const initialAppState: AppState = {
 };
 
 const CACHE_ONLY_LOAD_TIMEOUT_MS = 8000;
+const FILTER_PERIOD_KEY = "djekkoi.filter.period";
+const FILTER_HISTORY_KEY = "djekkoi.filter.history";
+const FILTER_POND_KEY = "djekkoi.filter.pond";
+const VALID_PERIOD_FILTERS = new Set([0, 1, 7, 30]);
+const VALID_HISTORY_FILTERS = new Set(["all", "masuk", "keluar", "edit"]);
 
 /**
  * Menghapus key bernilai `undefined` secara rekursif dari plain object dan mengubah `undefined`
@@ -222,14 +230,96 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
   const lastReconciledUpdatedAtRef = useRef<string | null>(null);
   const [isLoaded, setIsLoaded] = useState(false);
 
-  // UI filters
+  // UI filters (dipersist ke AsyncStorage dengan validasi & flag hydrated)
   const [searchQuery, setSearchQuery] = useState("");
-  const [pondFilter, setPondFilter] = useState("all");
+  const [pondFilter, setPondFilterState] = useState("all");
   const [activePondDetailId, setActivePondDetailId] = useState<string | null>(
     null,
   );
-  const [historyFilter, setHistoryFilter] = useState("all");
-  const [periodFilter, setPeriodFilter] = useState(30);
+  const [historyFilter, setHistoryFilterState] = useState("all");
+  const [periodFilter, setPeriodFilterState] = useState(30);
+  const [filtersHydrated, setFiltersHydrated] = useState(false);
+
+  const pondFilterRef = useRef("all");
+  const historyFilterRef = useRef("all");
+  const periodFilterRef = useRef(30);
+
+  // Hydrate filter UI dari AsyncStorage saat mount
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const entries = await AsyncStorage.multiGet([
+          FILTER_PERIOD_KEY,
+          FILTER_HISTORY_KEY,
+          FILTER_POND_KEY,
+        ]);
+        if (!mounted) return;
+        const map = new Map(entries);
+
+        const rawPeriod = map.get(FILTER_PERIOD_KEY);
+        if (rawPeriod !== null && rawPeriod !== undefined) {
+          const parsedPeriod = Number(rawPeriod);
+          if (!Number.isNaN(parsedPeriod) && VALID_PERIOD_FILTERS.has(parsedPeriod)) {
+            periodFilterRef.current = parsedPeriod;
+            setPeriodFilterState(parsedPeriod);
+          }
+        }
+
+        const rawHistory = map.get(FILTER_HISTORY_KEY);
+        if (rawHistory && VALID_HISTORY_FILTERS.has(rawHistory)) {
+          historyFilterRef.current = rawHistory;
+          setHistoryFilterState(rawHistory);
+        }
+
+        const rawPond = map.get(FILTER_POND_KEY);
+        if (rawPond && rawPond.trim().length > 0) {
+          pondFilterRef.current = rawPond;
+          setPondFilterState(rawPond);
+        }
+      } catch {
+        // pakai nilai default jika AsyncStorage gagal dibaca
+      } finally {
+        if (mounted) setFiltersHydrated(true);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const setPondFilter = useCallback((p: string) => {
+    const valid = p && p.trim().length > 0 ? p : "all";
+    pondFilterRef.current = valid;
+    setPondFilterState(valid);
+    AsyncStorage.setItem(FILTER_POND_KEY, valid).catch(() => {});
+  }, []);
+
+  const setHistoryFilter = useCallback((h: string) => {
+    const valid = VALID_HISTORY_FILTERS.has(h) ? h : "all";
+    historyFilterRef.current = valid;
+    setHistoryFilterState(valid);
+    AsyncStorage.setItem(FILTER_HISTORY_KEY, valid).catch(() => {});
+  }, []);
+
+  const setPeriodFilter = useCallback((p: number) => {
+    const valid = VALID_PERIOD_FILTERS.has(p) ? p : 30;
+    periodFilterRef.current = valid;
+    setPeriodFilterState(valid);
+    AsyncStorage.setItem(FILTER_PERIOD_KEY, String(valid)).catch(() => {});
+  }, []);
+
+  const persistFilters = useCallback(async () => {
+    try {
+      await AsyncStorage.multiSet([
+        [FILTER_PERIOD_KEY, String(periodFilterRef.current)],
+        [FILTER_HISTORY_KEY, historyFilterRef.current],
+        [FILTER_POND_KEY, pondFilterRef.current],
+      ]);
+    } catch {
+      // diabaikan
+    }
+  }, []);
 
   // Toast
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -248,10 +338,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
     setState(initialAppState);
     setIsLoaded(false);
     setSearchQuery("");
-    setPondFilter("all");
     setActivePondDetailId(null);
-    setHistoryFilter("all");
-    setPeriodFilter(30);
     setActiveSheet(null);
     setToastMessage(null);
   }, []);
@@ -278,10 +365,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
     const resetTimer = setTimeout(() => {
       setIsLoaded(false);
       setSearchQuery("");
-      setPondFilter("all");
       setActivePondDetailId(null);
-      setHistoryFilter("all");
-      setPeriodFilter(30);
       setActiveSheet(null);
     }, 0);
 
@@ -1046,6 +1130,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
     [
       user,
       pondFilter,
+      setPondFilter,
       activePondDetailId,
       saveState,
       closeSheet,
@@ -1088,6 +1173,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
         setHistoryFilter,
         periodFilter,
         setPeriodFilter,
+        filtersHydrated,
+        persistFilters,
         toastMessage,
         showToast,
         activeSheet,

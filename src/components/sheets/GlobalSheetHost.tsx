@@ -1,7 +1,8 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import React from 'react';
 import { useStore } from '@/context/StoreContext';
 import { BottomSheet } from '../BottomSheet';
-import { AddFishSheet } from './AddFishSheet';
+import { ADD_FISH_DRAFT_KEY, AddFishSheet } from './AddFishSheet';
 import { FishDetailSheet } from './FishDetailSheet';
 import { EditFishSheet } from './EditFishSheet';
 import { SellFishSheet } from './SellFishSheet';
@@ -90,11 +91,18 @@ export const GlobalSheetHost: React.FC = () => {
     }
   };
 
+  const handleClose = () => {
+    if (activeSheet.type === 'addFish') {
+      AsyncStorage.removeItem(ADD_FISH_DRAFT_KEY).catch(() => {});
+    }
+    closeSheet();
+  };
+
   return (
     <BottomSheet
       visible={Boolean(activeSheet)}
       title={getSheetTitle()}
-      onClose={closeSheet}
+      onClose={handleClose}
     >
       {renderSheetContent()}
     </BottomSheet>

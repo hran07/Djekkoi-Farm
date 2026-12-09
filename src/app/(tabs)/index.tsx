@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, ScrollView, RefreshControl } from 'react-native
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/hooks/useTheme';
 import { FontNames, LOW } from '@/constants/theme';
+import { useAuth } from '@/context/AuthContext';
 import { useStore } from '@/context/StoreContext';
 import { PondHero } from '@/components/PondHero';
 import { Chip } from '@/components/Chip';
@@ -12,6 +13,7 @@ import { fdate, rp, sum } from '@/lib/format';
 export default function DashboardScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const { profile } = useAuth();
   const { state, periodFilter, setPeriodFilter, getPondName, refresh } = useStore();
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -141,6 +143,16 @@ export default function DashboardScreen() {
         />
       }
     >
+      {/* Sapaan User (Global State dari AuthContext) */}
+      <View style={styles.greetingBox}>
+        <Text style={[styles.greetingText, { color: theme.ink }]} numberOfLines={1}>
+          Halo, {profile?.name || 'Peternak'}
+        </Text>
+        <Text style={[styles.greetingSub, { color: theme.muted }]}>
+          Ringkasan kolam &amp; stok ikan Anda
+        </Text>
+      </View>
+
       {/* Hero Banner */}
       <PondHero
         totalFish={totalFish}
@@ -331,6 +343,19 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: 16,
     paddingTop: 16,
+  },
+  greetingBox: {
+    marginBottom: 12,
+  },
+  greetingText: {
+    fontFamily: FontNames.sansBold,
+    fontSize: 20,
+    lineHeight: 26,
+  },
+  greetingSub: {
+    fontFamily: FontNames.sansMedium,
+    fontSize: 13,
+    marginTop: 2,
   },
   chipsRow: {
     flexDirection: 'row',
