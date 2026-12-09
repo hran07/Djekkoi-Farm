@@ -3,6 +3,7 @@ import { AppState, AppStateStatus } from 'react-native';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
 import { ensureForegroundPermission, haversineMeters } from '@/lib/location';
+import { trackResource } from '@/lib/resourceTracker';
 
 /**
  * Notifikasi lokal saat pembeli tiba di toko (event ENTER). Hanya dijadwalkan bila izin notifikasi
@@ -73,8 +74,18 @@ export function useGeofence({
   const [isWatching, setIsWatching] = useState(false);
 
   const subscriptionRef = useRef<Location.LocationSubscription | null>(null);
+  const watchReleaseRef = useRef<(() => void) | null>(null);
+  const watchSessionRef = useRef(0);
+  const isMountedRef = useRef(true);
   const statusRef = useRef<GeofenceStatus>('unknown');
   const appStateRef = useRef<AppStateStatus>((AppState.currentState as AppStateStatus) || 'active');
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   // Keep callback refs updated to avoid re-subscribing on function identity changes
   const onEnterRef = useRef(onEnter);
@@ -96,11 +107,18 @@ export function useGeofence({
         : null;
 
     const stopWatching = () => {
+      watchSessionRef.current += 1;
       if (subscriptionRef.current) {
         subscriptionRef.current.remove();
         subscriptionRef.current = null;
       }
-      setIsWatching(false);
+      if (watchReleaseRef.current) {
+        watchReleaseRef.current();
+        watchReleaseRef.current = null;
+      }
+      if (isMountedRef.current) {
+        setIsWatching(false);
+      }
     };
 
     const startWatching = async () => {
@@ -109,14 +127,14 @@ export function useGeofence({
         return;
       }
 
+      // Stop previous subscription and invalidate any in-flight watchPositionAsync
+      stopWatching();
+      const sessionId = watchSessionRef.current;
+
       const hasPerm = await ensureForegroundPermission();
-      if (!hasPerm || isCancelled) {
-        stopWatching();
+      if (!hasPerm || isCancelled || !isMountedRef.current || sessionId !== watchSessionRef.current) {
         return;
       }
-
-      // Stop previous subscription before creating a new one
-      stopWatching();
 
       try {
         const sub = await Location.watchPositionAsync(
@@ -126,7 +144,7 @@ export function useGeofence({
             timeInterval: 10000, // Minimal 10 detik per interval
           },
           (loc) => {
-            if (isCancelled || !targetCenter) return;
+            if (isCancelled || !isMountedRef.current || !targetCenter) return;
 
             const currentCoord = {
               lat: loc.coords.latitude,
@@ -159,24 +177,36 @@ export function useGeofence({
           }
         );
 
-        if (isCancelled) {
+        if (
+          isCancelled ||
+          !isMountedRef.current ||
+          sessionId !== watchSessionRef.current ||
+          appStateRef.current !== 'active'
+        ) {
           sub.remove();
         } else {
           subscriptionRef.current = sub;
+          watchReleaseRef.current = trackResource('subscription', 'useGeofence:locationWatch');
           setIsWatching(true);
         }
       } catch (err) {
         console.warn('Gagal memulai watchPosition geofence:', err);
-        stopWatching();
+        if (sessionId === watchSessionRef.current) {
+          stopWatching();
+        }
       }
     };
 
+    let resetTimerRelease: (() => void) | null = null;
     if (enabled && targetCenter) {
       startWatching();
     } else {
       stopWatching();
+      resetTimerRelease = trackResource('timer', 'useGeofence:resetState');
       resetTimer = setTimeout(() => {
-        if (!isCancelled) {
+        resetTimerRelease?.();
+        resetTimerRelease = null;
+        if (!isCancelled && isMountedRef.current) {
           setStatus('unknown');
           setDistance(null);
         }
@@ -185,14 +215,16 @@ export function useGeofence({
 
     // Handle AppState: jeda pemantauan saat app background
     const handleAppStateChange = (nextAppState: AppStateStatus) => {
+      const prevState = appStateRef.current;
+      appStateRef.current = nextAppState;
       if (
-        appStateRef.current.match(/active/) &&
+        prevState.match(/active/) &&
         (nextAppState === 'background' || nextAppState === 'inactive')
       ) {
         // App beralih ke background -> hentikan GPS untuk hemat baterai
         stopWatching();
       } else if (
-        appStateRef.current.match(/inactive|background/) &&
+        prevState.match(/inactive|background/) &&
         nextAppState === 'active' &&
         enabled &&
         targetCenter
@@ -200,16 +232,22 @@ export function useGeofence({
         // App kembali aktif -> lanjutkan pemantauan
         startWatching();
       }
-      appStateRef.current = nextAppState;
     };
 
+    const releaseAppState = trackResource('subscription', 'useGeofence:appState');
     const appStateSub = AppState.addEventListener('change', handleAppStateChange);
 
     return () => {
       isCancelled = true;
-      if (resetTimer) clearTimeout(resetTimer);
+      if (resetTimer) {
+        clearTimeout(resetTimer);
+        resetTimer = null;
+      }
+      resetTimerRelease?.();
+      resetTimerRelease = null;
       stopWatching();
       appStateSub.remove();
+      releaseAppState();
     };
   }, [enabled, centerLat, centerLng, radiusMeters, storeName]);
 

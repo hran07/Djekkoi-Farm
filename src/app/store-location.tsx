@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -26,6 +26,7 @@ import {
   openDirectionsInMaps,
   reverseGeocode,
 } from '@/lib/location';
+import { trackResource } from '@/lib/resourceTracker';
 
 export default function StoreLocationScreen() {
   const router = useRouter();
@@ -55,26 +56,77 @@ export default function StoreLocationScreen() {
   const [isDeleting, setIsDeleting] = useState(false);
   const mapError = false;
 
-  // Debounce ref for reverse geocoding
+  // Debounce & lifecycle refs for reverse geocoding / address search
+  const isMountedRef = useRef(true);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const debounceReleaseRef = useRef<(() => void) | null>(null);
+  const geocodeAbortRef = useRef<AbortController | null>(null);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const geocodeReqIdRef = useRef(0);
 
-  // Handle reverse geocoding with debounce
-  const triggerReverseGeocode = useCallback((lat: number, lng: number) => {
+  const clearDebounceTimer = useCallback(() => {
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
     }
-    setIsGeocoding(true);
-    debounceTimerRef.current = setTimeout(async () => {
-      try {
-        const addr = await reverseGeocode(lat, lng);
-        setAddress(addr);
-      } catch (err) {
-        console.warn('Gagal reverse geocode marker:', err);
-      } finally {
-        setIsGeocoding(false);
-      }
-    }, 600);
+    if (debounceReleaseRef.current) {
+      debounceReleaseRef.current();
+      debounceReleaseRef.current = null;
+    }
   }, []);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      clearDebounceTimer();
+      geocodeAbortRef.current?.abort();
+      geocodeAbortRef.current = null;
+      searchAbortRef.current?.abort();
+      searchAbortRef.current = null;
+    };
+  }, [clearDebounceTimer]);
+
+  // Handle reverse geocoding with debounce
+  const triggerReverseGeocode = useCallback(
+    (lat: number, lng: number) => {
+      clearDebounceTimer();
+      geocodeAbortRef.current?.abort();
+      const reqId = ++geocodeReqIdRef.current;
+
+      setIsGeocoding(true);
+      const releaseTimer = trackResource('timer', 'StoreLocation:reverseGeocodeDebounce');
+      debounceReleaseRef.current = releaseTimer;
+      debounceTimerRef.current = setTimeout(async () => {
+        debounceTimerRef.current = null;
+        debounceReleaseRef.current = null;
+        releaseTimer();
+
+        if (!isMountedRef.current || reqId !== geocodeReqIdRef.current) return;
+
+        const controller = new AbortController();
+        geocodeAbortRef.current = controller;
+        try {
+          const addr = await reverseGeocode(lat, lng, controller.signal);
+          if (isMountedRef.current && reqId === geocodeReqIdRef.current && !controller.signal.aborted) {
+            setAddress(addr);
+          }
+        } catch (err: any) {
+          if (err?.name !== 'AbortError') {
+            console.warn('Gagal reverse geocode marker:', err);
+          }
+        } finally {
+          if (geocodeAbortRef.current === controller) {
+            geocodeAbortRef.current = null;
+          }
+          if (isMountedRef.current && reqId === geocodeReqIdRef.current) {
+            setIsGeocoding(false);
+          }
+        }
+      }, 600);
+    },
+    [clearDebounceTimer]
+  );
 
   // Animasi kamera peta ke koordinat
   const centerMap = useCallback((lat: number, lng: number) => {
@@ -96,15 +148,20 @@ export default function StoreLocationScreen() {
     setIsLocating(true);
     try {
       const loc = await getCurrentCoords(true); // High accuracy for seller
+      if (!isMountedRef.current) return;
       setCoords({ lat: loc.lat, lng: loc.lng });
       setAccuracy(loc.accuracy);
       centerMap(loc.lat, loc.lng);
       triggerReverseGeocode(loc.lat, loc.lng);
       showToast('Lokasi perangkat berhasil diambil');
     } catch (err: any) {
-      Alert.alert('Gagal Mendapatkan Lokasi', err?.message || 'Pastikan GPS dan izin lokasi aktif.');
+      if (isMountedRef.current) {
+        Alert.alert('Gagal Mendapatkan Lokasi', err?.message || 'Pastikan GPS dan izin lokasi aktif.');
+      }
     } finally {
-      setIsLocating(false);
+      if (isMountedRef.current) {
+        setIsLocating(false);
+      }
     }
   };
 
@@ -113,9 +170,14 @@ export default function StoreLocationScreen() {
     const query = searchQuery.trim();
     if (!query) return;
 
+    searchAbortRef.current?.abort();
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+
     setIsSearching(true);
     try {
-      const result = await geocodeAddress(query);
+      const result = await geocodeAddress(query, controller.signal);
+      if (!isMountedRef.current || controller.signal.aborted) return;
       if (result) {
         setCoords({ lat: result.lat, lng: result.lng });
         setAccuracy(null);
@@ -126,9 +188,16 @@ export default function StoreLocationScreen() {
         Alert.alert('Lokasi Tidak Ditemukan', 'Coba gunakan nama kota, jalan, atau patokan yang lebih spesifik.');
       }
     } catch (err: any) {
-      Alert.alert('Gagal Mencari Alamat', err?.message || 'Terjadi kesalahan saat mencari alamat.');
+      if (err?.name !== 'AbortError' && isMountedRef.current) {
+        Alert.alert('Gagal Mencari Alamat', err?.message || 'Terjadi kesalahan saat mencari alamat.');
+      }
     } finally {
-      setIsSearching(false);
+      if (searchAbortRef.current === controller) {
+        searchAbortRef.current = null;
+      }
+      if (isMountedRef.current) {
+        setIsSearching(false);
+      }
     }
   };
 
@@ -163,13 +232,18 @@ export default function StoreLocationScreen() {
         address: trimmedAddress || 'Alamat tidak ditentukan',
         updatedAt: new Date().toISOString(),
       });
+      if (!isMountedRef.current) return;
       showToast('Lokasi toko berhasil disimpan');
       router.back();
     } catch (err: any) {
       console.error('Gagal menyimpan lokasi toko:', err);
-      Alert.alert('Gagal Menyimpan', err?.message || 'Terjadi kesalahan saat menyimpan lokasi.');
+      if (isMountedRef.current) {
+        Alert.alert('Gagal Menyimpan', err?.message || 'Terjadi kesalahan saat menyimpan lokasi.');
+      }
     } finally {
-      setIsSaving(false);
+      if (isMountedRef.current) {
+        setIsSaving(false);
+      }
     }
   };
 
@@ -184,16 +258,22 @@ export default function StoreLocationScreen() {
           text: 'Hapus',
           style: 'destructive',
           onPress: async () => {
+            if (!isMountedRef.current) return;
             setIsDeleting(true);
             try {
               await updateStoreLocation(null);
+              if (!isMountedRef.current) return;
               showToast('Lokasi toko telah dihapus');
               router.back();
             } catch (err: any) {
               console.error('Gagal menghapus lokasi toko:', err);
-              Alert.alert('Gagal Menghapus', err?.message || 'Terjadi kesalahan saat menghapus lokasi.');
+              if (isMountedRef.current) {
+                Alert.alert('Gagal Menghapus', err?.message || 'Terjadi kesalahan saat menghapus lokasi.');
+              }
             } finally {
-              setIsDeleting(false);
+              if (isMountedRef.current) {
+                setIsDeleting(false);
+              }
             }
           },
         },

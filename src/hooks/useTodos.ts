@@ -23,6 +23,20 @@ export function useTodos(userId?: string): UseTodosReturn {
 
   const { showToast } = useStore();
   const abortControllerRef = useRef<AbortController | null>(null);
+  const isMountedRef = useRef(true);
+  const todosRef = useRef<Todo[]>(todos);
+
+  useEffect(() => {
+    todosRef.current = todos;
+  }, [todos]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      abortControllerRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -38,14 +52,14 @@ export function useTodos(userId?: string): UseTodosReturn {
     const fetchInitial = async () => {
       try {
         const res = await todoApi.getTodos(userId, controller.signal);
-        if (!cancelled) {
+        if (!cancelled && isMountedRef.current) {
           setTodos(res.todos);
           setSyncStatus(res.isRemote ? 'synced' : 'local');
           setStatus('success');
         }
       } catch (err: any) {
         if (err?.name === 'AbortError') return;
-        if (!cancelled) {
+        if (!cancelled && isMountedRef.current) {
           console.error('[useTodos] Gagal memuat todo:', err);
           setStatus('error');
         }
@@ -56,9 +70,7 @@ export function useTodos(userId?: string): UseTodosReturn {
 
     return () => {
       cancelled = true;
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
+      controller.abort();
     };
   }, [userId]);
 
@@ -77,13 +89,16 @@ export function useTodos(userId?: string): UseTodosReturn {
           ? await todoApi.refreshTodos(userId, controller.signal)
           : await todoApi.getTodos(userId, controller.signal);
 
+        if (!isMountedRef.current || controller.signal.aborted) return;
         setTodos(res.todos);
         setSyncStatus(res.isRemote ? 'synced' : 'local');
         setStatus('success');
       } catch (err: any) {
         if (err?.name === 'AbortError') return;
         console.error('[useTodos] Gagal memuat ulang todo:', err);
-        setStatus('error');
+        if (isMountedRef.current) {
+          setStatus('error');
+        }
       }
     },
     [userId]
@@ -99,11 +114,15 @@ export function useTodos(userId?: string): UseTodosReturn {
           period,
           abortControllerRef.current?.signal
         );
-        setTodos((prev) => [newTodo, ...prev]);
+        if (isMountedRef.current) {
+          setTodos((prev) => [newTodo, ...prev]);
+        }
         return newTodo;
       } catch (err: any) {
         if (err?.name === 'AbortError') throw err;
-        showToast('Gagal menambahkan todo');
+        if (isMountedRef.current) {
+          showToast('Gagal menambahkan todo');
+        }
         throw err;
       }
     },
@@ -115,19 +134,19 @@ export function useTodos(userId?: string): UseTodosReturn {
       if (!userId) return;
 
       // Optimistic update
-      const optimisticTodos = todos.map((t) => {
-        if (t.id === id) {
-          const currentKey = getPeriodKey(t.period);
-          const isDone = t.lastCompletedKey === currentKey;
-          return {
-            ...t,
-            lastCompletedKey: isDone ? null : currentKey,
-          };
-        }
-        return t;
-      });
-
-      setTodos(optimisticTodos);
+      setTodos((prev) =>
+        prev.map((t) => {
+          if (t.id === id) {
+            const currentKey = getPeriodKey(t.period);
+            const isDone = t.lastCompletedKey === currentKey;
+            return {
+              ...t,
+              lastCompletedKey: isDone ? null : currentKey,
+            };
+          }
+          return t;
+        })
+      );
 
       try {
         await todoApi.toggleTodo(
@@ -141,26 +160,29 @@ export function useTodos(userId?: string): UseTodosReturn {
         // Pertahankan perubahan lokal sesuai spesifikasi local-first
       }
     },
-    [userId, todos]
+    [userId]
   );
 
   const remove = useCallback(
     async (id: string) => {
       if (!userId) return;
-      const prevTodos = todos;
+      const prevTodos = todosRef.current;
 
       // Optimistic update
-      setTodos(todos.filter((t) => t.id !== id));
+      setTodos((prev) => prev.filter((t) => t.id !== id));
 
       try {
-        await todoApi.deleteTodo(userId, id);
+        await todoApi.deleteTodo(userId, id, abortControllerRef.current?.signal);
       } catch (err: any) {
+        if (err?.name === 'AbortError') return;
         console.error('[useTodos] Gagal menghapus todo:', err);
-        setTodos(prevTodos);
-        showToast('Gagal menghapus todo');
+        if (isMountedRef.current) {
+          setTodos(prevTodos);
+          showToast('Gagal menghapus todo');
+        }
       }
     },
-    [userId, todos, showToast]
+    [userId, showToast]
   );
 
   return {

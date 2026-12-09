@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Dimensions, Keyboard, KeyboardEvent, Platform } from 'react-native';
+import { trackResource } from '@/lib/resourceTracker';
 
 /**
  * Mengembalikan tinggi keyboard saat ini dalam pixel (0 saat keyboard tersembunyi).
@@ -18,11 +19,15 @@ export function useKeyboardHeight(): number {
       };
       const onHide = () => setKeyboardHeight(0);
 
+      const releaseChange = trackResource('listener', 'useKeyboardHeight:keyboardWillChangeFrame');
+      const releaseHide = trackResource('listener', 'useKeyboardHeight:keyboardWillHide');
       const subChange = Keyboard.addListener('keyboardWillChangeFrame', onChangeFrame);
       const subHide = Keyboard.addListener('keyboardWillHide', onHide);
       return () => {
         subChange.remove();
+        releaseChange();
         subHide.remove();
+        releaseHide();
       };
     }
 
@@ -31,11 +36,15 @@ export function useKeyboardHeight(): number {
     };
     const onHide = () => setKeyboardHeight(0);
 
+    const releaseShow = trackResource('listener', 'useKeyboardHeight:keyboardDidShow');
+    const releaseHide = trackResource('listener', 'useKeyboardHeight:keyboardDidHide');
     const subShow = Keyboard.addListener('keyboardDidShow', onShow);
     const subHide = Keyboard.addListener('keyboardDidHide', onHide);
     return () => {
       subShow.remove();
+      releaseShow();
       subHide.remove();
+      releaseHide();
     };
   }, []);
 

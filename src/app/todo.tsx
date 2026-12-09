@@ -19,6 +19,7 @@ import { useStore } from '@/context/StoreContext';
 import { useTodos } from '@/hooks/useTodos';
 import { Todo, TodoPeriod } from '@/lib/types';
 import { isTodoDone } from '@/lib/todoPeriod';
+import { trackResource } from '@/lib/resourceTracker';
 import { Chip } from '@/components/Chip';
 import { Button } from '@/components/Button';
 import { Field } from '@/components/Field';
@@ -74,10 +75,15 @@ export default function TodoScreen() {
 
   useEffect(() => {
     if (!isAddSheetOpen) return;
+    const release = trackResource('timer', 'TodoScreen:focusInput');
     const timer = setTimeout(() => {
+      release();
       todoInputRef.current?.focus();
     }, 180);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      release();
+    };
   }, [isAddSheetOpen]);
 
   // Hitung ulang status setiap kali halaman difokuskan kembali

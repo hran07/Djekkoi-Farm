@@ -20,6 +20,7 @@ import { Logo } from '@/components/Logo';
 import { Button } from '@/components/Button';
 import { Field } from '@/components/Field';
 import { useAuth, getAuthErrorMessage } from '@/context/AuthContext';
+import { trackResource } from '@/lib/resourceTracker';
 
 export default function RegisterScreen() {
   const theme = useTheme();
@@ -46,10 +47,14 @@ export default function RegisterScreen() {
 
   useEffect(() => {
     if (cooldown <= 0) return;
+    const release = trackResource('timer', 'RegisterScreen:resendCooldown');
     const timer = setInterval(() => {
       setCooldown((prev) => prev - 1);
     }, 1000);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      release();
+    };
   }, [cooldown]);
 
   const handleRegister = async () => {

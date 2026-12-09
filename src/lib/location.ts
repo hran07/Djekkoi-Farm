@@ -1,5 +1,6 @@
 import * as Location from 'expo-location';
 import { Alert, Linking, Platform } from 'react-native';
+import { trackResource } from './resourceTracker';
 
 export interface LocationCoords {
   lat: number;
@@ -95,17 +96,43 @@ const NOMINATIM_HEADERS = {
   'User-Agent': 'DjekkoiFarm/1.0 gibranassagaf07@gmail.com',
 };
 
+function createAbortError(): Error {
+  const err = new Error('Aborted');
+  err.name = 'AbortError';
+  return err;
+}
+
 async function fetchWithTimeout(
   url: string,
   options: RequestInit = {},
-  timeoutMs: number = GEOCODE_TIMEOUT_MS
+  timeoutMs: number = GEOCODE_TIMEOUT_MS,
+  externalSignal?: AbortSignal
 ): Promise<Response> {
+  if (externalSignal?.aborted) {
+    throw createAbortError();
+  }
+
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const releaseRequest = trackResource('request', 'location:geocodeFetch');
+  const releaseTimer = trackResource('timer', 'location:geocodeTimeout');
+
+  const onExternalAbort = () => {
+    controller.abort();
+  };
+  externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+
+  const timer = setTimeout(() => {
+    releaseTimer();
+    controller.abort();
+  }, timeoutMs);
+
   try {
     return await fetch(url, { ...options, signal: controller.signal });
   } finally {
     clearTimeout(timer);
+    releaseTimer();
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+    releaseRequest();
   }
 }
 
@@ -118,9 +145,20 @@ function formatIndonesianAddress(parts: (string | undefined | null)[]): string {
  * Reverse geocoding: mengubah koordinat (lat, lng) menjadi alamat teks terbaca.
  * Mencoba Expo reverseGeocodeAsync terlebih dahulu, lalu fallback ke Nominatim.
  */
-export async function reverseGeocode(lat: number, lng: number): Promise<string> {
+export async function reverseGeocode(
+  lat: number,
+  lng: number,
+  signal?: AbortSignal
+): Promise<string> {
+  if (signal?.aborted) {
+    throw createAbortError();
+  }
+
   try {
     const results = await Location.reverseGeocodeAsync({ latitude: lat, longitude: lng });
+    if (signal?.aborted) {
+      throw createAbortError();
+    }
     if (results && results.length > 0) {
       const first = results[0];
       const street = [first.street, first.streetNumber].filter(Boolean).join(' ');
@@ -135,13 +173,14 @@ export async function reverseGeocode(lat: number, lng: number): Promise<string> 
         return formatted;
       }
     }
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.name === 'AbortError' || signal?.aborted) throw err;
     console.warn('[location] Expo reverseGeocodeAsync gagal, mencoba Nominatim:', err);
   }
 
   try {
     const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&accept-language=id&lat=${encodeURIComponent(String(lat))}&lon=${encodeURIComponent(String(lng))}`;
-    const res = await fetchWithTimeout(url, { headers: NOMINATIM_HEADERS });
+    const res = await fetchWithTimeout(url, { headers: NOMINATIM_HEADERS }, GEOCODE_TIMEOUT_MS, signal);
     if (!res.ok) {
       console.warn(`[location] Nominatim reverseGeocode HTTP ${res.status}`);
       return 'Alamat tidak ditemukan';
@@ -169,7 +208,8 @@ export async function reverseGeocode(lat: number, lng: number): Promise<string> 
       return data.display_name.trim();
     }
     return 'Alamat tidak ditemukan';
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.name === 'AbortError' || signal?.aborted) throw err;
     console.warn('[location] Gagal reverse geocoding via Nominatim:', err);
     return 'Alamat tidak ditemukan';
   }
@@ -180,26 +220,36 @@ export async function reverseGeocode(lat: number, lng: number): Promise<string> 
  * Urutan: Expo geocodeAsync -> Nominatim -> Photon.
  * Mengembalikan null bila lokasi tidak ditemukan; melempar Error bila semua layanan tidak dapat dijangkau.
  */
-export async function geocodeAddress(text: string): Promise<{ lat: number; lng: number } | null> {
+export async function geocodeAddress(
+  text: string,
+  signal?: AbortSignal
+): Promise<{ lat: number; lng: number } | null> {
+  if (signal?.aborted) {
+    throw createAbortError();
+  }
   const query = text.trim();
   if (!query) return null;
 
   try {
     const results = await Location.geocodeAsync(query);
+    if (signal?.aborted) {
+      throw createAbortError();
+    }
     if (results && results.length > 0) {
       return {
         lat: results[0].latitude,
         lng: results[0].longitude,
       };
     }
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.name === 'AbortError' || signal?.aborted) throw err;
     console.warn('[location] Expo geocodeAsync gagal, mencoba Nominatim:', err);
   }
 
   // Fallback 1: Nominatim OpenStreetMap
   try {
     const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=id&accept-language=id&q=${encodeURIComponent(query)}`;
-    const res = await fetchWithTimeout(url, { headers: NOMINATIM_HEADERS });
+    const res = await fetchWithTimeout(url, { headers: NOMINATIM_HEADERS }, GEOCODE_TIMEOUT_MS, signal);
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data) && data.length > 0) {
@@ -212,14 +262,15 @@ export async function geocodeAddress(text: string): Promise<{ lat: number; lng: 
       return null;
     }
     console.warn(`[location] Nominatim search HTTP ${res.status}, mencoba Photon`);
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.name === 'AbortError' || signal?.aborted) throw err;
     console.warn('[location] Nominatim search gagal, mencoba Photon:', err);
   }
 
   // Fallback 2: Photon Komoot
   try {
     const url = `https://photon.komoot.io/api/?limit=1&lang=en&q=${encodeURIComponent(query)}`;
-    const res = await fetchWithTimeout(url);
+    const res = await fetchWithTimeout(url, {}, GEOCODE_TIMEOUT_MS, signal);
     if (!res.ok) {
       console.warn(`[location] Photon search HTTP ${res.status}`);
       throw new Error(
@@ -236,7 +287,8 @@ export async function geocodeAddress(text: string): Promise<{ lat: number; lng: 
       }
     }
     return null;
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.name === 'AbortError' || signal?.aborted) throw err;
     console.warn('[location] Photon search gagal:', err);
     throw new Error(
       'Layanan pencarian lokasi tidak bisa dijangkau. Periksa koneksi internet lalu coba lagi.'

@@ -2,6 +2,15 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Todo, TodoPeriod } from './types';
 import { getPeriodKey } from './todoPeriod';
 import { uid } from './format';
+import { trackResource } from './resourceTracker';
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    const err = new Error('Aborted');
+    err.name = 'AbortError';
+    throw err;
+  }
+}
 
 const getStorageKey = (userId: string): string => `todos:${userId}`;
 
@@ -43,32 +52,42 @@ export interface GetTodosResult {
  */
 export async function getTodos(
   userId: string,
-  _signal?: AbortSignal
+  signal?: AbortSignal
 ): Promise<GetTodosResult> {
   if (!userId) return { todos: [], isRemote: false };
-  const key = getStorageKey(userId);
-  const raw = await AsyncStorage.getItem(key);
-
-  if (raw === null) {
-    await AsyncStorage.setItem(key, JSON.stringify([]));
-    return { todos: [], isRemote: true };
-  }
-
+  throwIfAborted(signal);
+  const release = trackResource('request', 'todoApi:getTodos');
   try {
-    const parsed: Todo[] = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
+    const key = getStorageKey(userId);
+    const raw = await AsyncStorage.getItem(key);
+    throwIfAborted(signal);
+
+    if (raw === null) {
+      await AsyncStorage.setItem(key, JSON.stringify([]));
+      throwIfAborted(signal);
       return { todos: [], isRemote: true };
     }
 
-    // Filter keluar dummy data bawaan jika masih ada di storage pengguna
-    const cleanTodos = parsed.filter((t) => !isDummyTodo(t));
-    if (cleanTodos.length !== parsed.length) {
-      await AsyncStorage.setItem(key, JSON.stringify(cleanTodos));
-    }
+    try {
+      const parsed: Todo[] = JSON.parse(raw);
+      if (!Array.isArray(parsed)) {
+        return { todos: [], isRemote: true };
+      }
 
-    return { todos: cleanTodos, isRemote: true };
-  } catch {
-    return { todos: [], isRemote: false };
+      // Filter keluar dummy data bawaan jika masih ada di storage pengguna
+      const cleanTodos = parsed.filter((t) => !isDummyTodo(t));
+      if (cleanTodos.length !== parsed.length) {
+        await AsyncStorage.setItem(key, JSON.stringify(cleanTodos));
+        throwIfAborted(signal);
+      }
+
+      return { todos: cleanTodos, isRemote: true };
+    } catch (err: any) {
+      if (err?.name === 'AbortError') throw err;
+      return { todos: [], isRemote: false };
+    }
+  } finally {
+    release();
   }
 }
 
@@ -77,10 +96,10 @@ export async function getTodos(
  */
 export async function refreshTodos(
   userId: string,
-  _signal?: AbortSignal
+  signal?: AbortSignal
 ): Promise<GetTodosResult> {
   if (!userId) return { todos: [], isRemote: false };
-  return getTodos(userId, _signal);
+  return getTodos(userId, signal);
 }
 
 /**
@@ -90,34 +109,42 @@ export async function addTodo(
   userId: string,
   title: string,
   period: TodoPeriod,
-  _signal?: AbortSignal
+  signal?: AbortSignal
 ): Promise<Todo> {
   if (!userId) throw new Error('Pengguna tidak valid');
+  throwIfAborted(signal);
   const trimmedTitle = title.trim().slice(0, 80);
   if (!trimmedTitle) throw new Error('Judul todo tidak boleh kosong');
 
-  const key = getStorageKey(userId);
-  const raw = await AsyncStorage.getItem(key);
-  let currentTodos: Todo[] = [];
+  const release = trackResource('request', 'todoApi:addTodo');
   try {
-    currentTodos = raw ? JSON.parse(raw) : [];
-    if (!Array.isArray(currentTodos)) currentTodos = [];
-  } catch {
-    currentTodos = [];
+    const key = getStorageKey(userId);
+    const raw = await AsyncStorage.getItem(key);
+    throwIfAborted(signal);
+
+    let currentTodos: Todo[] = [];
+    try {
+      currentTodos = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(currentTodos)) currentTodos = [];
+    } catch {
+      currentTodos = [];
+    }
+
+    const newTodo: Todo = {
+      id: uid(),
+      title: trimmedTitle,
+      period,
+      lastCompletedKey: null,
+      createdAt: new Date().toISOString(),
+    };
+
+    const updatedTodos = [newTodo, ...currentTodos.filter((t) => !isDummyTodo(t))];
+    await AsyncStorage.setItem(key, JSON.stringify(updatedTodos));
+
+    return newTodo;
+  } finally {
+    release();
   }
-
-  const newTodo: Todo = {
-    id: uid(),
-    title: trimmedTitle,
-    period,
-    lastCompletedKey: null,
-    createdAt: new Date().toISOString(),
-  };
-
-  const updatedTodos = [newTodo, ...currentTodos.filter((t) => !isDummyTodo(t))];
-  await AsyncStorage.setItem(key, JSON.stringify(updatedTodos));
-
-  return newTodo;
 }
 
 /**
@@ -128,41 +155,63 @@ export async function addTodo(
 export async function toggleTodo(
   userId: string,
   todoId: string,
-  _signal?: AbortSignal
+  signal?: AbortSignal
 ): Promise<Todo> {
   if (!userId) throw new Error('Pengguna tidak valid');
-  const key = getStorageKey(userId);
-  const raw = await AsyncStorage.getItem(key);
-  const todos: Todo[] = raw ? JSON.parse(raw) : [];
+  throwIfAborted(signal);
 
-  const index = todos.findIndex((t) => t.id === todoId);
-  if (index === -1) throw new Error('Todo tidak ditemukan');
+  const release = trackResource('request', 'todoApi:toggleTodo');
+  try {
+    const key = getStorageKey(userId);
+    const raw = await AsyncStorage.getItem(key);
+    throwIfAborted(signal);
 
-  const currentTodo = todos[index];
-  const currentKey = getPeriodKey(currentTodo.period);
-  const isDone = currentTodo.lastCompletedKey === currentKey;
-  const newLastCompletedKey = isDone ? null : currentKey;
+    const todos: Todo[] = raw ? JSON.parse(raw) : [];
 
-  const updatedTodo: Todo = {
-    ...currentTodo,
-    lastCompletedKey: newLastCompletedKey,
-  };
+    const index = todos.findIndex((t) => t.id === todoId);
+    if (index === -1) throw new Error('Todo tidak ditemukan');
 
-  todos[index] = updatedTodo;
-  await AsyncStorage.setItem(key, JSON.stringify(todos));
+    const currentTodo = todos[index];
+    const currentKey = getPeriodKey(currentTodo.period);
+    const isDone = currentTodo.lastCompletedKey === currentKey;
+    const newLastCompletedKey = isDone ? null : currentKey;
 
-  return updatedTodo;
+    const updatedTodo: Todo = {
+      ...currentTodo,
+      lastCompletedKey: newLastCompletedKey,
+    };
+
+    todos[index] = updatedTodo;
+    await AsyncStorage.setItem(key, JSON.stringify(todos));
+
+    return updatedTodo;
+  } finally {
+    release();
+  }
 }
 
 /**
  * Menghapus todo berdasarkan ID secara permanen dari storage lokal.
  */
-export async function deleteTodo(userId: string, todoId: string): Promise<void> {
+export async function deleteTodo(
+  userId: string,
+  todoId: string,
+  signal?: AbortSignal
+): Promise<void> {
   if (!userId) throw new Error('Pengguna tidak valid');
-  const key = getStorageKey(userId);
-  const raw = await AsyncStorage.getItem(key);
-  const todos: Todo[] = raw ? JSON.parse(raw) : [];
+  throwIfAborted(signal);
 
-  const updatedTodos = todos.filter((t) => t.id !== todoId);
-  await AsyncStorage.setItem(key, JSON.stringify(updatedTodos));
+  const release = trackResource('request', 'todoApi:deleteTodo');
+  try {
+    const key = getStorageKey(userId);
+    const raw = await AsyncStorage.getItem(key);
+    throwIfAborted(signal);
+
+    const todos: Todo[] = raw ? JSON.parse(raw) : [];
+
+    const updatedTodos = todos.filter((t) => t.id !== todoId);
+    await AsyncStorage.setItem(key, JSON.stringify(updatedTodos));
+  } finally {
+    release();
+  }
 }

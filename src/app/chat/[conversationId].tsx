@@ -9,6 +9,7 @@ import {
     subscribeMessages,
 } from "@/lib/chat";
 import { setActiveConversation } from "@/lib/notifications";
+import { trackResource } from "@/lib/resourceTracker";
 import { ChatMessage, Conversation } from "@/lib/types";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -75,6 +76,28 @@ export default function ChatScreen() {
 
   const flatListRef = useRef<FlatList<ChatMessage>>(null);
   const hasPrefilledRef = useRef(false);
+  const isMountedRef = useRef(true);
+  const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scrollTimerReleaseRef = useRef<(() => void) | null>(null);
+
+  const clearScrollTimer = useCallback(() => {
+    if (scrollTimerRef.current) {
+      clearTimeout(scrollTimerRef.current);
+      scrollTimerRef.current = null;
+    }
+    if (scrollTimerReleaseRef.current) {
+      scrollTimerReleaseRef.current();
+      scrollTimerReleaseRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      clearScrollTimer();
+    };
+  }, [clearScrollTimer]);
 
   useEffect(() => {
     let cancelled = false;
@@ -168,15 +191,18 @@ export default function ChatScreen() {
   // Berlangganan pesan secara realtime memakai conversation.id hasil resolve
   useEffect(() => {
     if (!resolvedConversationId || access !== "ok") return;
+    let active = true;
 
     const unsubscribe = subscribeMessages(
       resolvedConversationId,
       (newMessages) => {
+        if (!active || !isMountedRef.current) return;
         setMessages(newMessages);
         setIsLoading(false);
         setErrorMsg(null);
       },
       (err) => {
+        if (!active || !isMountedRef.current) return;
         console.warn("[ChatScreen] subscribe error:", err?.message || err);
         setErrorMsg("Gagal memuat pesan. Periksa koneksi internet Anda.");
         setIsLoading(false);
@@ -184,6 +210,7 @@ export default function ChatScreen() {
     );
 
     return () => {
+      active = false;
       unsubscribe();
     };
   }, [resolvedConversationId, access]);
@@ -217,15 +244,28 @@ export default function ChatScreen() {
       setIsSending(true);
       setInputText("");
       await sendMessage(resolvedConversationId, trimmed, user.uid);
-      setTimeout(() => {
-        flatListRef.current?.scrollToEnd({ animated: true });
+      if (!isMountedRef.current) return;
+      clearScrollTimer();
+      const releaseTimer = trackResource("timer", "ChatScreen:scrollToEnd");
+      scrollTimerReleaseRef.current = releaseTimer;
+      scrollTimerRef.current = setTimeout(() => {
+        scrollTimerRef.current = null;
+        scrollTimerReleaseRef.current = null;
+        releaseTimer();
+        if (isMountedRef.current) {
+          flatListRef.current?.scrollToEnd({ animated: true });
+        }
       }, 50);
     } catch (err: any) {
       console.warn("[ChatScreen] Gagal mengirim pesan:", err?.message || err);
-      setInputText(trimmed);
-      setErrorMsg("Gagal mengirim pesan. Silakan coba lagi.");
+      if (isMountedRef.current) {
+        setInputText(trimmed);
+        setErrorMsg("Gagal mengirim pesan. Silakan coba lagi.");
+      }
     } finally {
-      setIsSending(false);
+      if (isMountedRef.current) {
+        setIsSending(false);
+      }
     }
   };
 

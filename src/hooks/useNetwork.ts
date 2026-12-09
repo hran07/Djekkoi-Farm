@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Platform } from 'react-native';
 import * as Network from 'expo-network';
+import { trackResource } from '@/lib/resourceTracker';
 
 export interface NetworkInfo {
   isOnline: boolean;
@@ -16,6 +17,14 @@ export function useNetwork(): NetworkInfo {
   const [isInternetReachable, setIsInternetReachable] = useState<boolean>(true);
   const [networkType, setNetworkType] = useState<string>('UNKNOWN');
   const [isChecking, setIsChecking] = useState<boolean>(false);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const evaluateState = useCallback((state: Network.NetworkState) => {
     const connected = state.isConnected ?? true;
@@ -27,19 +36,25 @@ export function useNetwork(): NetworkInfo {
   }, []);
 
   const checkConnection = useCallback(async (): Promise<boolean> => {
-    setIsChecking(true);
+    if (isMountedRef.current) setIsChecking(true);
     try {
       if (Platform.OS === 'web' && typeof navigator !== 'undefined') {
         const browserOnline = navigator.onLine;
-        setIsConnected(browserOnline);
-        setIsInternetReachable(browserOnline);
+        if (isMountedRef.current) {
+          setIsConnected(browserOnline);
+          setIsInternetReachable(browserOnline);
+        }
         if (!browserOnline) {
-          setIsChecking(false);
+          if (isMountedRef.current) setIsChecking(false);
           return false;
         }
       }
 
       const state = await Network.getNetworkStateAsync();
+      if (!isMountedRef.current) {
+        const connected = state.isConnected ?? true;
+        return connected && (state.isInternetReachable ?? connected);
+      }
       const online = evaluateState(state);
       setIsChecking(false);
       return online;
@@ -49,9 +64,11 @@ export function useNetwork(): NetworkInfo {
         Platform.OS === 'web' && typeof navigator !== 'undefined'
           ? navigator.onLine
           : true;
-      setIsConnected(fallbackOnline);
-      setIsInternetReachable(fallbackOnline);
-      setIsChecking(false);
+      if (isMountedRef.current) {
+        setIsConnected(fallbackOnline);
+        setIsInternetReachable(fallbackOnline);
+        setIsChecking(false);
+      }
       return fallbackOnline;
     }
   }, [evaluateState]);
@@ -75,8 +92,10 @@ export function useNetwork(): NetworkInfo {
 
     // Subscribe to Network changes if available
     let subscription: { remove: () => void } | null = null;
+    let releaseNet: (() => void) | null = null;
     try {
       if (typeof Network.addNetworkStateListener === 'function') {
+        releaseNet = trackResource('subscription', 'useNetwork:networkState');
         subscription = Network.addNetworkStateListener((state) => {
           if (isMounted) {
             evaluateState(state);
@@ -84,6 +103,8 @@ export function useNetwork(): NetworkInfo {
         });
       }
     } catch (e) {
+      releaseNet?.();
+      releaseNet = null;
       console.warn('Network listener error:', e);
     }
 
@@ -101,7 +122,11 @@ export function useNetwork(): NetworkInfo {
       }
     };
 
+    let releaseWebOnline: (() => void) | null = null;
+    let releaseWebOffline: (() => void) | null = null;
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      releaseWebOnline = trackResource('listener', 'useNetwork:webOnline');
+      releaseWebOffline = trackResource('listener', 'useNetwork:webOffline');
       window.addEventListener('online', handleWebOnline);
       window.addEventListener('offline', handleWebOffline);
     }
@@ -109,10 +134,13 @@ export function useNetwork(): NetworkInfo {
     return () => {
       isMounted = false;
       subscription?.remove();
+      releaseNet?.();
       if (Platform.OS === 'web' && typeof window !== 'undefined') {
         window.removeEventListener('online', handleWebOnline);
         window.removeEventListener('offline', handleWebOffline);
       }
+      releaseWebOnline?.();
+      releaseWebOffline?.();
     };
   }, [evaluateState]);
 

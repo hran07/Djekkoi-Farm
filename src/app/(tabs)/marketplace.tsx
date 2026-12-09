@@ -23,6 +23,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { db, forceFirestoreReconnect } from '@/lib/firebase';
 import { useAutoReconnect, checkIsDeviceOnline } from '@/hooks/useAutoReconnect';
 import { rp } from '@/lib/format';
+import { trackResource } from '@/lib/resourceTracker';
 import { MarketplaceProduct } from '@/lib/types';
 import { formatDistance, getCachedSessionCoords, haversineMeters } from '@/lib/location';
 import {
@@ -162,9 +163,36 @@ export default function MarketplaceScreen() {
   const lastDocRef = useRef<QueryDocumentSnapshot | null>(null);
   const hasMoreRef = useRef(true);
   const fetchIdRef = useRef(0);
+  const fetchEpochRef = useRef(0);
+  const isFetchingMoreRef = useRef(false);
+  const isMountedRef = useRef(true);
   const activeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeTimerReleaseRef = useRef<(() => void) | null>(null);
   const silentRetryTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const silentRetryReleaseRef = useRef<(() => void) | null>(null);
   const silentRetryCountRef = useRef(0);
+
+  const clearActiveTimer = useCallback(() => {
+    if (activeTimerRef.current) {
+      clearTimeout(activeTimerRef.current);
+      activeTimerRef.current = null;
+    }
+    if (activeTimerReleaseRef.current) {
+      activeTimerReleaseRef.current();
+      activeTimerReleaseRef.current = null;
+    }
+  }, []);
+
+  const clearSilentRetryTimer = useCallback(() => {
+    if (silentRetryTimerRef.current) {
+      clearInterval(silentRetryTimerRef.current);
+      silentRetryTimerRef.current = null;
+    }
+    if (silentRetryReleaseRef.current) {
+      silentRetryReleaseRef.current();
+      silentRetryReleaseRef.current = null;
+    }
+  }, []);
 
   // ─── Fetch First Page dengan Timeout & Silent Option ───────────────
   const fetchFirstPage = useCallback(
@@ -175,9 +203,11 @@ export default function MarketplaceScreen() {
         isRetry = false,
       }: { silent?: boolean; isRetry?: boolean } = {}
     ) => {
-      if (!user) return;
+      if (!user || !isMountedRef.current) return;
 
       const currentFetchId = ++fetchIdRef.current;
+      fetchEpochRef.current += 1;
+      isFetchingMoreRef.current = false;
       console.log(
         `[Marketplace] attempt #${currentFetchId} (silent: ${silent}, isRetry: ${isRetry}): loading (sort: ${sortTarget})`
       );
@@ -189,14 +219,16 @@ export default function MarketplaceScreen() {
       }
 
       // Bersihkan timer timeout sebelumnya jika ada
-      if (activeTimerRef.current) {
-        clearTimeout(activeTimerRef.current);
-        activeTimerRef.current = null;
-      }
+      clearActiveTimer();
 
       // Timeout 10 detik eksplisit
+      const releaseTimeout = trackResource('timer', 'Marketplace:fetchFirstTimeout');
+      activeTimerReleaseRef.current = releaseTimeout;
       activeTimerRef.current = setTimeout(() => {
-        if (fetchIdRef.current === currentFetchId) {
+        activeTimerRef.current = null;
+        activeTimerReleaseRef.current = null;
+        releaseTimeout();
+        if (isMountedRef.current && fetchIdRef.current === currentFetchId) {
           console.log(
             `[Marketplace] attempt #${currentFetchId}: timeout 10s triggered -> error`
           );
@@ -204,10 +236,12 @@ export default function MarketplaceScreen() {
         }
       }, FETCH_TIMEOUT_MS);
 
+      const releaseRequest = trackResource('request', 'Marketplace:fetchFirstPage');
       try {
         // Reset koneksi & backoff Firestore HANYA jika diminta (retry/pull-to-refresh/auto-reconnect)
         if (isRetry) {
           await forceFirestoreReconnect();
+          if (!isMountedRef.current || fetchIdRef.current !== currentFetchId) return;
         }
 
         const col = collection(db, 'marketplace_products');
@@ -221,11 +255,8 @@ export default function MarketplaceScreen() {
         const snap = await getDocsFromServer(q);
 
         // Jika request berhasil (bahkan jika sebelumnya sudah berstatus error)
-        if (fetchIdRef.current === currentFetchId) {
-          if (activeTimerRef.current) {
-            clearTimeout(activeTimerRef.current);
-            activeTimerRef.current = null;
-          }
+        if (isMountedRef.current && fetchIdRef.current === currentFetchId) {
+          clearActiveTimer();
 
           console.log(
             `[Marketplace] attempt #${currentFetchId}: success, docs: ${snap.docs.length}, fromCache: ${snap.metadata.fromCache}`
@@ -243,11 +274,8 @@ export default function MarketplaceScreen() {
           setFetchStatus('done');
         }
       } catch (err) {
-        if (fetchIdRef.current === currentFetchId) {
-          if (activeTimerRef.current) {
-            clearTimeout(activeTimerRef.current);
-            activeTimerRef.current = null;
-          }
+        if (isMountedRef.current && fetchIdRef.current === currentFetchId) {
+          clearActiveTimer();
           console.log(
             `[Marketplace] attempt #${currentFetchId}: error (code: ${
               (err as any)?.code || 'unknown'
@@ -258,20 +286,26 @@ export default function MarketplaceScreen() {
             setFetchStatus('error-first');
           }
         }
+      } finally {
+        releaseRequest();
       }
     },
-    [user, sortOption]
+    [user, sortOption, clearActiveTimer]
   );
 
   // ─── Fetch Next Page (Load More, Gagal Diam-diam) ──────────────────
   const fetchNextPage = useCallback(async () => {
-    if (!user) return;
+    if (!user || !isMountedRef.current) return;
     if (!hasMoreRef.current) return;
+    if (isFetchingMoreRef.current) return;
     if (fetchStatus === 'loading-more' || fetchStatus === 'loading-first') return;
     if (!lastDocRef.current) return;
 
+    const currentEpoch = fetchEpochRef.current;
+    isFetchingMoreRef.current = true;
     setFetchStatus('loading-more');
 
+    const releaseRequest = trackResource('request', 'Marketplace:fetchNextPage');
     try {
       const col = collection(db, 'marketplace_products');
       const q = firestoreQuery(
@@ -281,6 +315,9 @@ export default function MarketplaceScreen() {
         limit(PAGE_SIZE)
       );
       const snap = await getDocsFromServer(q);
+      if (!isMountedRef.current || fetchEpochRef.current !== currentEpoch) {
+        return;
+      }
       console.log(
         `[Marketplace LoadMore] success, docs: ${snap.docs.length}, fromCache: ${snap.metadata.fromCache}`
       );
@@ -297,7 +334,12 @@ export default function MarketplaceScreen() {
       setFetchStatus('done');
     } catch {
       // Gagal diam-diam, tanpa pesan offline, tanpa loop retry
-      setFetchStatus('done');
+      if (isMountedRef.current && fetchEpochRef.current === currentEpoch) {
+        setFetchStatus('done');
+      }
+    } finally {
+      isFetchingMoreRef.current = false;
+      releaseRequest();
     }
   }, [user, fetchStatus, sortOption]);
 
@@ -310,29 +352,33 @@ export default function MarketplaceScreen() {
   // ─── Percobaan Ulang Diam-diam (Silent Retry Interval saat Error) ──
   useEffect(() => {
     if (fetchStatus !== 'error-first') {
-      if (silentRetryTimerRef.current) {
-        clearInterval(silentRetryTimerRef.current);
-        silentRetryTimerRef.current = null;
-      }
+      clearSilentRetryTimer();
       silentRetryCountRef.current = 0;
       return;
     }
 
+    let isEffectActive = true;
     silentRetryCountRef.current = 0;
+    const releaseRetry = trackResource('timer', 'Marketplace:silentRetryInterval');
+    silentRetryReleaseRef.current = releaseRetry;
 
     silentRetryTimerRef.current = setInterval(async () => {
+      if (!isEffectActive || !isMountedRef.current) {
+        clearSilentRetryTimer();
+        return;
+      }
+
       if (silentRetryCountRef.current >= MAX_SILENT_RETRIES) {
         console.log(
           `[Marketplace] Max silent retries (${MAX_SILENT_RETRIES}) reached. Stopping retry interval.`
         );
-        if (silentRetryTimerRef.current) {
-          clearInterval(silentRetryTimerRef.current);
-          silentRetryTimerRef.current = null;
-        }
+        clearSilentRetryTimer();
         return;
       }
 
       const isOnline = await checkIsDeviceOnline();
+      if (!isEffectActive || !isMountedRef.current) return;
+
       if (isOnline) {
         silentRetryCountRef.current += 1;
         console.log(
@@ -345,15 +391,14 @@ export default function MarketplaceScreen() {
     }, SILENT_RETRY_INTERVAL_MS);
 
     return () => {
-      if (silentRetryTimerRef.current) {
-        clearInterval(silentRetryTimerRef.current);
-        silentRetryTimerRef.current = null;
-      }
+      isEffectActive = false;
+      clearSilentRetryTimer();
     };
-  }, [fetchStatus, fetchFirstPage, sortOption]);
+  }, [fetchStatus, fetchFirstPage, sortOption, clearSilentRetryTimer]);
 
   // ─── Pemulihan otomatis saat event 'online' terdeteksi ─────────────
   const handleAutoReconnect = useCallback(() => {
+    if (!isMountedRef.current) return;
     console.log('[Marketplace] AutoReconnect event triggered: starting silent retry cycle');
     silentRetryCountRef.current = 0;
     fetchFirstPage(sortOption, { silent: true, isRetry: true });
@@ -372,7 +417,9 @@ export default function MarketplaceScreen() {
     lastDocRef.current = null;
     setFetchStatus('loading-first');
     await fetchFirstPage(sortOption, { silent: false, isRetry: true });
-    setIsRefreshing(false);
+    if (isMountedRef.current) {
+      setIsRefreshing(false);
+    }
   }, [fetchFirstPage, sortOption]);
 
   // ─── Ganti Urutan (Server-Side Ordering) ──────────────────────────
@@ -388,18 +435,24 @@ export default function MarketplaceScreen() {
 
   // ─── Inisialisasi awal (Hanya fetch saat layar aktif) ──────────────
   useEffect(() => {
+    isMountedRef.current = true;
+    const releaseInit = trackResource('timer', 'Marketplace:initFetch');
     const initTimer = setTimeout(() => {
-      fetchFirstPage(sortOption, { silent: false });
+      releaseInit();
+      if (isMountedRef.current) {
+        fetchFirstPage(sortOption, { silent: false });
+      }
     }, 0);
 
     return () => {
+      isMountedRef.current = false;
+      fetchIdRef.current += 1;
+      fetchEpochRef.current += 1;
+      isFetchingMoreRef.current = false;
       clearTimeout(initTimer);
-      if (activeTimerRef.current) {
-        clearTimeout(activeTimerRef.current);
-      }
-      if (silentRetryTimerRef.current) {
-        clearInterval(silentRetryTimerRef.current);
-      }
+      releaseInit();
+      clearActiveTimer();
+      clearSilentRetryTimer();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);

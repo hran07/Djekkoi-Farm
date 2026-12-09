@@ -53,15 +53,18 @@ export default function ChatInboxScreen() {
     if (!user) {
       return;
     }
+    let active = true;
 
     const unsubscribe = subscribeConversations(
       user.uid,
       (convs) => {
+        if (!active) return;
         setConversations(convs);
         setIsLoading(false);
         setErrorMsg(null);
       },
       (err) => {
+        if (!active) return;
         console.warn("[ChatInbox] subscribe error:", err?.message || err);
         setErrorMsg("Gagal memuat daftar percakapan.");
         setIsLoading(false);
@@ -69,6 +72,7 @@ export default function ChatInboxScreen() {
     );
 
     return () => {
+      active = false;
       unsubscribe();
     };
   }, [user]);

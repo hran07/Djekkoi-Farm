@@ -15,6 +15,7 @@ import * as Notifications from 'expo-notifications';
 import { usePathname, useRootNavigationState, useRouter, useSegments } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
+import { trackResource } from '@/lib/resourceTracker';
 
 /** Tujuan yang belum sempat dibuka (mis. user belum login) kedaluwarsa setelah 10 menit. */
 const PENDING_TTL_MS = 10 * 60 * 1000;
@@ -49,6 +50,15 @@ export function usePushNotifications(): void {
   const isRegisteringRef = useRef(false);
   const retryCountRef = useRef(0);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryTimerReleaseRef = useRef<(() => void) | null>(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
   // ID notifikasi yang sudah diproses agar tidak diproses ulang.
   const handledIdsRef = useRef<Set<string>>(new Set());
   // Tujuan yang menunggu router & auth siap (ref: tidak memicu render ulang).
@@ -60,11 +70,16 @@ export function usePushNotifications(): void {
       clearTimeout(retryTimerRef.current);
       retryTimerRef.current = null;
     }
+    if (retryTimerReleaseRef.current) {
+      retryTimerReleaseRef.current();
+      retryTimerReleaseRef.current = null;
+    }
   }, []);
 
   const attemptRegisterAndSave = useCallback(
     async (targetUid: string, prompt: boolean) => {
       if (
+        !isMountedRef.current ||
         isRegisteringRef.current ||
         getCurrentPushToken() ||
         uidRef.current !== targetUid
@@ -75,7 +90,7 @@ export function usePushNotifications(): void {
       isRegisteringRef.current = true;
       try {
         const result = await registerForPushNotifications({ prompt });
-        if (uidRef.current !== targetUid) return;
+        if (!isMountedRef.current || uidRef.current !== targetUid) return;
 
         if (result?.status === 'granted') {
           clearRetryTimer();
@@ -88,6 +103,7 @@ export function usePushNotifications(): void {
         if (result === null) {
           const permStatus = await getNotificationPermissionStatus();
           if (
+            isMountedRef.current &&
             permStatus === 'granted' &&
             uidRef.current === targetUid &&
             !getCurrentPushToken() &&
@@ -96,8 +112,12 @@ export function usePushNotifications(): void {
             const delay = TOKEN_RETRY_DELAYS_MS[retryCountRef.current];
             retryCountRef.current += 1;
             clearRetryTimer();
+            const releaseTimer = trackResource('timer', 'usePushNotifications:retryTimer');
+            retryTimerReleaseRef.current = releaseTimer;
             retryTimerRef.current = setTimeout(() => {
               retryTimerRef.current = null;
+              retryTimerReleaseRef.current = null;
+              releaseTimer();
               attemptRegisterAndSave(targetUid, false);
             }, delay);
           }
@@ -132,21 +152,27 @@ export function usePushNotifications(): void {
   // ── 2. Token perangkat berubah → perbarui Firestore ──
   useEffect(() => {
     if (Platform.OS === 'web' || isExpoGo || !uid) return;
+    const release = trackResource('subscription', 'usePushNotifications:pushToken');
     const sub = Notifications.addPushTokenListener(() => {
       const currentUid = uidRef.current;
       if (currentUid) refreshPushToken(currentUid).catch(() => {});
     });
-    return () => sub.remove();
+    return () => {
+      sub.remove();
+      release();
+    };
   }, [uid]);
 
   // ── 2b. Koneksi pulih atau app kembali aktif → coba simpan token bila belum ada ──
   useEffect(() => {
     if (Platform.OS === 'web' || isExpoGo || !uid) return;
+    const releaseAppState = trackResource('subscription', 'usePushNotifications:appState');
     const appStateSub = AppState.addEventListener('change', (state) => {
       if (state === 'active' && !getCurrentPushToken()) {
         attemptRegisterAndSave(uid, false);
       }
     });
+    const releaseNet = trackResource('subscription', 'usePushNotifications:network');
     const netSub = Network.addNetworkStateListener((netState) => {
       const online =
         Boolean(netState.isConnected) && netState.isInternetReachable !== false;
@@ -156,7 +182,9 @@ export function usePushNotifications(): void {
     });
     return () => {
       appStateSub.remove();
+      releaseAppState();
       netSub.remove();
+      releaseNet();
       clearRetryTimer();
     };
   }, [uid, attemptRegisterAndSave, clearRetryTimer]);
@@ -183,8 +211,12 @@ export function usePushNotifications(): void {
     // App tertutup total (terminated) lalu dibuka dari notifikasi
     handleResponse(Notifications.getLastNotificationResponse());
     // App foreground / background
+    const release = trackResource('listener', 'usePushNotifications:notificationResponse');
     const sub = Notifications.addNotificationResponseReceivedListener(handleResponse);
-    return () => sub.remove();
+    return () => {
+      sub.remove();
+      release();
+    };
   }, [handleResponse]);
 
   // ── 4. Navigasi hanya bila router & auth siap ──
@@ -234,12 +266,14 @@ export function useNotificationPermissionStatus(): NotificationPermissionStatus 
       });
     };
     refresh();
+    const release = trackResource('subscription', 'useNotificationPermissionStatus:appState');
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') refresh();
     });
     return () => {
       mounted = false;
       sub.remove();
+      release();
     };
   }, []);
 

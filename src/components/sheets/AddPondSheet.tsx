@@ -5,6 +5,7 @@ import { FontNames } from '@/constants/theme';
 import { Field } from '../Field';
 import { Button } from '../Button';
 import { useStore } from '@/context/StoreContext';
+import { trackResource } from '@/lib/resourceTracker';
 
 export const AddPondSheet: React.FC = () => {
   const theme = useTheme();
@@ -16,10 +17,15 @@ export const AddPondSheet: React.FC = () => {
   const lokasiRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   useEffect(() => {
+    const release = trackResource('timer', 'AddPondSheet:focusInput');
     const timer = setTimeout(() => {
+      release();
       nameRef.current?.focus();
     }, 180);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      release();
+    };
   }, []);
 
   const handleSubmit = () => {

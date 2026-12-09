@@ -5,6 +5,7 @@ import { AndroidImportance } from 'expo-notifications';
 import { arrayRemove, arrayUnion, doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { Platform } from 'react-native';
 import { db } from './firebase';
+import { trackResource } from './resourceTracker';
 
 /**
  * Push notification (Week 11 / Sprint 09).
@@ -244,14 +245,26 @@ export async function removePushToken(uid: string, token: string): Promise<void>
 export async function removeActivePushTokenSafely(uid: string | null | undefined): Promise<void> {
   const token = currentPushToken;
   if (!uid || !token) return;
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+  const releaseTimer = trackResource('timer', 'notifications:removeTokenTimeout');
   try {
     await Promise.race([
       removePushToken(uid, token),
-      new Promise<void>((resolve) => setTimeout(resolve, REMOVE_TOKEN_TIMEOUT_MS)),
+      new Promise<void>((resolve) => {
+        timeoutId = setTimeout(() => {
+          releaseTimer();
+          resolve();
+        }, REMOVE_TOKEN_TIMEOUT_MS);
+      }),
     ]);
   } catch {
     // diabaikan: logout harus tetap berjalan
   } finally {
+    if (timeoutId !== null) {
+      clearTimeout(timeoutId);
+      timeoutId = null;
+    }
+    releaseTimer();
     currentPushToken = null;
   }
 }

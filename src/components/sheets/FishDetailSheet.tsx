@@ -19,6 +19,7 @@ import { useAuth } from '@/context/AuthContext';
 import { db, forceFirestoreReconnect } from '@/lib/firebase';
 import { doc, getDocFromServer } from 'firebase/firestore';
 import { useAutoReconnect, checkIsDeviceOnline } from '@/hooks/useAutoReconnect';
+import { trackResource } from '@/lib/resourceTracker';
 
 interface FishDetailSheetProps {
   fish: Fish | MarketplaceProduct;
@@ -91,17 +92,49 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
   );
 
   const fetchIdRef = useRef(0);
+  const isMountedRef = useRef(true);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const timerReleaseRef = useRef<(() => void) | null>(null);
   const silentRetryTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const silentRetryReleaseRef = useRef<(() => void) | null>(null);
   const silentRetryCountRef = useRef(0);
+
+  const clearTimeoutTimer = useCallback(() => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    if (timerReleaseRef.current) {
+      timerReleaseRef.current();
+      timerReleaseRef.current = null;
+    }
+  }, []);
+
+  const clearSilentRetryTimer = useCallback(() => {
+    if (silentRetryTimerRef.current) {
+      clearInterval(silentRetryTimerRef.current);
+      silentRetryTimerRef.current = null;
+    }
+    if (silentRetryReleaseRef.current) {
+      silentRetryReleaseRef.current();
+      silentRetryReleaseRef.current = null;
+    }
+  }, []);
 
   // Selalu sinkronkan state lokal saat initialFish berubah
   useEffect(() => {
     if (initialFish) {
+      const release = trackResource('timer', 'FishDetailSheet:syncInitialFish');
       const timer = setTimeout(() => {
-        setFish(initialFish);
+        release();
+        if (isMountedRef.current) {
+          setFish(initialFish);
+        }
       }, 0);
-      return () => clearTimeout(timer);
+      return () => {
+        clearTimeout(timer);
+        release();
+      };
     }
   }, [initialFish]);
 
@@ -110,7 +143,7 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
       silent = false,
       isRetry = false,
     }: { silent?: boolean; isRetry?: boolean } = {}) => {
-      if (!initialFish?.id) return;
+      if (!initialFish?.id || !isMountedRef.current) return;
 
       const currentFetchId = ++fetchIdRef.current;
       console.log(
@@ -121,14 +154,16 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
         setFetchState('loading');
       }
 
-      if (timerRef.current) {
-        clearTimeout(timerRef.current);
-        timerRef.current = null;
-      }
+      clearTimeoutTimer();
 
       // Timeout 10 detik eksplisit
+      const releaseTimeout = trackResource('timer', 'FishDetailSheet:fetchTimeout');
+      timerReleaseRef.current = releaseTimeout;
       timerRef.current = setTimeout(() => {
-        if (fetchIdRef.current === currentFetchId) {
+        timerRef.current = null;
+        timerReleaseRef.current = null;
+        releaseTimeout();
+        if (isMountedRef.current && fetchIdRef.current === currentFetchId) {
           console.log(
             `[FishDetailSheet] attempt #${currentFetchId}: timeout 10s triggered -> error`
           );
@@ -136,22 +171,21 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
         }
       }, DETAIL_TIMEOUT_MS);
 
+      const releaseRequest = trackResource('request', 'FishDetailSheet:getDocFromServer');
       try {
         // Reset koneksi & backoff Firestore HANYA jika diminta (retry/auto-reconnect)
         // Jangan disableNetwork pada pemuatan normal awal karena akan memutus koneksi aktif
         if (isRetry) {
           await forceFirestoreReconnect();
+          if (!isMountedRef.current || fetchIdRef.current !== currentFetchId) return;
         }
 
         const docRef = doc(db, 'marketplace_products', initialFish.id);
         // Menggunakan getDocFromServer agar tidak membaca cache
         const snap = await getDocFromServer(docRef);
 
-        if (fetchIdRef.current === currentFetchId) {
-          if (timerRef.current) {
-            clearTimeout(timerRef.current);
-            timerRef.current = null;
-          }
+        if (isMountedRef.current && fetchIdRef.current === currentFetchId) {
+          clearTimeoutTimer();
 
           console.log(
             `[FishDetailSheet] attempt #${currentFetchId}: success, fromCache: ${snap.metadata.fromCache}`
@@ -178,11 +212,8 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
           setFetchState('done');
         }
       } catch (err) {
-        if (fetchIdRef.current === currentFetchId) {
-          if (timerRef.current) {
-            clearTimeout(timerRef.current);
-            timerRef.current = null;
-          }
+        if (isMountedRef.current && fetchIdRef.current === currentFetchId) {
+          clearTimeoutTimer();
           console.log(
             `[FishDetailSheet] attempt #${currentFetchId}: error (code: ${
               (err as any)?.code || 'unknown'
@@ -193,9 +224,11 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
             setFetchState('error');
           }
         }
+      } finally {
+        releaseRequest();
       }
     },
-    [initialFish]
+    [initialFish, clearTimeoutTimer]
   );
 
   const handleRetry = useCallback(async () => {
@@ -206,29 +239,33 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
   // Percobaan ulang berkala diam-diam saat status 'error'
   useEffect(() => {
     if (!isMarketplaceItem || fetchState !== 'error') {
-      if (silentRetryTimerRef.current) {
-        clearInterval(silentRetryTimerRef.current);
-        silentRetryTimerRef.current = null;
-      }
+      clearSilentRetryTimer();
       silentRetryCountRef.current = 0;
       return;
     }
 
+    let isEffectActive = true;
     silentRetryCountRef.current = 0;
+    const releaseRetry = trackResource('timer', 'FishDetailSheet:silentRetryInterval');
+    silentRetryReleaseRef.current = releaseRetry;
 
     silentRetryTimerRef.current = setInterval(async () => {
+      if (!isEffectActive || !isMountedRef.current) {
+        clearSilentRetryTimer();
+        return;
+      }
+
       if (silentRetryCountRef.current >= MAX_SILENT_RETRIES) {
         console.log(
           `[FishDetailSheet] Max silent retries (${MAX_SILENT_RETRIES}) reached. Stopping retry interval.`
         );
-        if (silentRetryTimerRef.current) {
-          clearInterval(silentRetryTimerRef.current);
-          silentRetryTimerRef.current = null;
-        }
+        clearSilentRetryTimer();
         return;
       }
 
       const isOnline = await checkIsDeviceOnline();
+      if (!isEffectActive || !isMountedRef.current) return;
+
       if (isOnline) {
         silentRetryCountRef.current += 1;
         console.log(
@@ -241,15 +278,14 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
     }, SILENT_RETRY_INTERVAL_MS);
 
     return () => {
-      if (silentRetryTimerRef.current) {
-        clearInterval(silentRetryTimerRef.current);
-        silentRetryTimerRef.current = null;
-      }
+      isEffectActive = false;
+      clearSilentRetryTimer();
     };
-  }, [fetchState, isMarketplaceItem, fetchDetail]);
+  }, [fetchState, isMarketplaceItem, fetchDetail, clearSilentRetryTimer]);
 
   // Pemulihan otomatis saat koneksi kembali
   const handleAutoReconnect = useCallback(() => {
+    if (!isMountedRef.current) return;
     console.log('[FishDetailSheet] AutoReconnect event triggered: starting silent retry');
     silentRetryCountRef.current = 0;
     fetchDetail({ silent: true, isRetry: true });
@@ -261,25 +297,32 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
   );
 
   useEffect(() => {
+    isMountedRef.current = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let releaseInit: (() => void) | null = null;
+
     if (isMarketplaceItem && initialFish?.id) {
+      releaseInit = trackResource('timer', 'FishDetailSheet:initFetch');
       timer = setTimeout(() => {
-        fetchDetail({ silent: false, isRetry: false });
+        releaseInit?.();
+        releaseInit = null;
+        if (isMountedRef.current) {
+          fetchDetail({ silent: false, isRetry: false });
+        }
       }, 0);
     }
 
     return () => {
+      isMountedRef.current = false;
+      fetchIdRef.current += 1;
       if (timer) {
         clearTimeout(timer);
       }
-      if (timerRef.current) {
-        clearTimeout(timerRef.current);
-      }
-      if (silentRetryTimerRef.current) {
-        clearInterval(silentRetryTimerRef.current);
-      }
+      releaseInit?.();
+      clearTimeoutTimer();
+      clearSilentRetryTimer();
     };
-  }, [isMarketplaceItem, initialFish?.id, fetchDetail]);
+  }, [isMarketplaceItem, initialFish?.id, fetchDetail, clearTimeoutTimer, clearSilentRetryTimer]);
 
   const isOwner = !fish?.userId || fish?.userId === user?.uid;
   const mktProduct = fish as MarketplaceProduct;
@@ -319,14 +362,19 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
     setIsCalculatingDistance(true);
     try {
       const coords = await getCurrentCoords(false); // Balanced accuracy
+      if (!isMountedRef.current) return;
       setBuyerCoords({ lat: coords.lat, lng: coords.lng });
       const dist = haversineMeters(coords, storeCenter);
       setBuyerDistance(dist);
       showToast(`Jarak ke toko: ${formatDistance(dist)}`);
     } catch (err: any) {
-      Alert.alert('Gagal Mengambil Lokasi', err?.message || 'Pastikan GPS dan izin lokasi aktif.');
+      if (isMountedRef.current) {
+        Alert.alert('Gagal Mengambil Lokasi', err?.message || 'Pastikan GPS dan izin lokasi aktif.');
+      }
     } finally {
-      setIsCalculatingDistance(false);
+      if (isMountedRef.current) {
+        setIsCalculatingDistance(false);
+      }
     }
   }, [hasStoreCoords, storeCenter, showToast]);
 

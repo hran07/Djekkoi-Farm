@@ -15,6 +15,7 @@ import Svg, { Path } from 'react-native-svg';
 import { useTheme } from '@/hooks/useTheme';
 import { useKeyboardHeight } from '@/hooks/useKeyboardHeight';
 import { FontNames } from '@/constants/theme';
+import { trackResource } from '@/lib/resourceTracker';
 import { Toast } from './Toast';
 
 interface BottomSheetProps {
@@ -45,7 +46,9 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   // Pastikan input yang sedang fokus selalu terlihat di atas keyboard
   useEffect(() => {
     if (!visible || keyboardHeight <= 0) return;
+    const release = trackResource('timer', 'BottomSheet:keyboardScroll');
     const timer = setTimeout(() => {
+      release();
       const focused = TextInput.State.currentlyFocusedInput?.();
       if (!focused || typeof focused.measureInWindow !== 'function') return;
       focused.measureInWindow((_x, y, _w, h) => {
@@ -60,7 +63,10 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         }
       });
     }, 80);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      release();
+    };
   }, [visible, keyboardHeight, windowHeight]);
 
   return (

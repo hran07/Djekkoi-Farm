@@ -13,6 +13,7 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { db } from './firebase';
+import { trackResource } from './resourceTracker';
 import { Conversation, ChatMessage } from './types';
 
 /**
@@ -97,84 +98,89 @@ export async function getOrCreateConversation(
     throw new Error('ID produk wajib diisi');
   }
 
-  const conversationId = getConversationId(currentUserId, sellerId);
-  const convRef = doc(db, 'conversations', conversationId);
-  const convSnap = await getDocFromServer(convRef);
+  const release = trackResource('request', 'chat:getOrCreateConversation');
+  try {
+    const conversationId = getConversationId(currentUserId, sellerId);
+    const convRef = doc(db, 'conversations', conversationId);
+    const convSnap = await getDocFromServer(convRef);
 
-  if (convSnap.exists()) {
-    const data = convSnap.data({ serverTimestamps: 'estimate' });
-    return mapConversationDoc(
-      convSnap.id,
-      data,
-      [currentUserId, sellerId],
-      productId,
-      productName
-    );
-  }
-
-  // Cari percakapan lama (format ID legacy yang masih menyertakan productId)
-  const legacyQuery = query(
-    collection(db, 'conversations'),
-    where('participants', 'array-contains', currentUserId)
-  );
-  const legacySnap = await getDocsFromServer(legacyQuery);
-  const legacyMatches: Conversation[] = [];
-  legacySnap.forEach((d) => {
-    const data = d.data({ serverTimestamps: 'estimate' });
-    if (Array.isArray(data.participants) && data.participants.includes(sellerId)) {
-      legacyMatches.push(
-        mapConversationDoc(
-          d.id,
-          data,
-          [currentUserId, sellerId],
-          productId,
-          productName
-        )
+    if (convSnap.exists()) {
+      const data = convSnap.data({ serverTimestamps: 'estimate' });
+      return mapConversationDoc(
+        convSnap.id,
+        data,
+        [currentUserId, sellerId],
+        productId,
+        productName
       );
     }
-  });
 
-  if (legacyMatches.length > 0) {
-    legacyMatches.sort((a, b) => {
-      const timeA = a.lastMessageAt ? new Date(a.lastMessageAt).getTime() : new Date(a.createdAt).getTime();
-      const timeB = b.lastMessageAt ? new Date(b.lastMessageAt).getTime() : new Date(b.createdAt).getTime();
-      return timeB - timeA;
+    // Cari percakapan lama (format ID legacy yang masih menyertakan productId)
+    const legacyQuery = query(
+      collection(db, 'conversations'),
+      where('participants', 'array-contains', currentUserId)
+    );
+    const legacySnap = await getDocsFromServer(legacyQuery);
+    const legacyMatches: Conversation[] = [];
+    legacySnap.forEach((d) => {
+      const data = d.data({ serverTimestamps: 'estimate' });
+      if (Array.isArray(data.participants) && data.participants.includes(sellerId)) {
+        legacyMatches.push(
+          mapConversationDoc(
+            d.id,
+            data,
+            [currentUserId, sellerId],
+            productId,
+            productName
+          )
+        );
+      }
     });
-    return legacyMatches[0];
+
+    if (legacyMatches.length > 0) {
+      legacyMatches.sort((a, b) => {
+        const timeA = a.lastMessageAt ? new Date(a.lastMessageAt).getTime() : new Date(a.createdAt).getTime();
+        const timeB = b.lastMessageAt ? new Date(b.lastMessageAt).getTime() : new Date(b.createdAt).getTime();
+        return timeB - timeA;
+      });
+      return legacyMatches[0];
+    }
+
+    // Percakapan baru per pasangan user
+    const participants = [currentUserId, sellerId].sort() as [string, string];
+    const participantNames: Record<string, string> = {
+      [currentUserId]: currentUserName?.trim() || 'Pembeli',
+      [sellerId]: sellerName?.trim() || 'Penjual',
+    };
+
+    const initialData = {
+      participants,
+      participantNames,
+      productId,
+      productName: productName || 'Ikan Koi',
+      lastMessage: '',
+      lastSenderId: '',
+      createdAt: serverTimestamp(),
+      lastMessageAt: serverTimestamp(),
+    };
+
+    await setDoc(convRef, initialData);
+
+    const nowISO = new Date().toISOString();
+    return {
+      id: conversationId,
+      participants,
+      participantNames,
+      productId,
+      productName: productName || 'Ikan Koi',
+      lastMessage: '',
+      lastSenderId: '',
+      createdAt: nowISO,
+      lastMessageAt: nowISO,
+    };
+  } finally {
+    release();
   }
-
-  // Percakapan baru per pasangan user
-  const participants = [currentUserId, sellerId].sort() as [string, string];
-  const participantNames: Record<string, string> = {
-    [currentUserId]: currentUserName?.trim() || 'Pembeli',
-    [sellerId]: sellerName?.trim() || 'Penjual',
-  };
-
-  const initialData = {
-    participants,
-    participantNames,
-    productId,
-    productName: productName || 'Ikan Koi',
-    lastMessage: '',
-    lastSenderId: '',
-    createdAt: serverTimestamp(),
-    lastMessageAt: serverTimestamp(),
-  };
-
-  await setDoc(convRef, initialData);
-
-  const nowISO = new Date().toISOString();
-  return {
-    id: conversationId,
-    participants,
-    participantNames,
-    productId,
-    productName: productName || 'Ikan Koi',
-    lastMessage: '',
-    lastSenderId: '',
-    createdAt: nowISO,
-    lastMessageAt: nowISO,
-  };
 }
 
 /**
@@ -248,7 +254,10 @@ export function subscribeMessages(
   const messagesCol = collection(db, 'conversations', conversationId, 'messages');
   const q = query(messagesCol, orderBy('createdAt', 'asc'));
 
-  return onSnapshot(
+  const release = trackResource('listener', 'chat:subscribeMessages');
+  let unsubscribed = false;
+
+  const unsub = onSnapshot(
     q,
     (snapshot) => {
       const messages: ChatMessage[] = snapshot.docs.map((d) => {
@@ -267,6 +276,13 @@ export function subscribeMessages(
       if (onError) onError(error);
     }
   );
+
+  return () => {
+    if (unsubscribed) return;
+    unsubscribed = true;
+    unsub();
+    release();
+  };
 }
 
 /**
@@ -287,7 +303,10 @@ export function subscribeConversations(
   const convCol = collection(db, 'conversations');
   const q = query(convCol, where('participants', 'array-contains', uid));
 
-  return onSnapshot(
+  const release = trackResource('listener', 'chat:subscribeConversations');
+  let unsubscribed = false;
+
+  const unsub = onSnapshot(
     q,
     (snapshot) => {
       const conversations: Conversation[] = snapshot.docs
@@ -319,6 +338,13 @@ export function subscribeConversations(
       if (onError) onError(error);
     }
   );
+
+  return () => {
+    if (unsubscribed) return;
+    unsubscribed = true;
+    unsub();
+    release();
+  };
 }
 
 /**
@@ -332,22 +358,27 @@ export async function getConversationById(
 ): Promise<Conversation | null> {
   if (!conversationId || !uid) return null;
 
-  const snap = await getDoc(doc(db, 'conversations', conversationId));
-  if (!snap.exists()) return null;
+  const release = trackResource('request', 'chat:getConversationById');
+  try {
+    const snap = await getDoc(doc(db, 'conversations', conversationId));
+    if (!snap.exists()) return null;
 
-  const data = snap.data({ serverTimestamps: 'estimate' });
-  const participants = Array.isArray(data.participants) ? data.participants : [];
-  if (participants.length !== 2 || !participants.includes(uid)) return null;
+    const data = snap.data({ serverTimestamps: 'estimate' });
+    const participants = Array.isArray(data.participants) ? data.participants : [];
+    if (participants.length !== 2 || !participants.includes(uid)) return null;
 
-  return {
-    id: snap.id,
-    participants: participants as [string, string],
-    participantNames: (data.participantNames || {}) as Record<string, string>,
-    productId: data.productId || '',
-    productName: data.productName || 'Ikan Koi',
-    lastMessage: data.lastMessage || undefined,
-    lastMessageAt: data.lastMessageAt ? timestampToISO(data.lastMessageAt) : undefined,
-    lastSenderId: data.lastSenderId || undefined,
-    createdAt: timestampToISO(data.createdAt),
-  };
+    return {
+      id: snap.id,
+      participants: participants as [string, string],
+      participantNames: (data.participantNames || {}) as Record<string, string>,
+      productId: data.productId || '',
+      productName: data.productName || 'Ikan Koi',
+      lastMessage: data.lastMessage || undefined,
+      lastMessageAt: data.lastMessageAt ? timestampToISO(data.lastMessageAt) : undefined,
+      lastSenderId: data.lastSenderId || undefined,
+      createdAt: timestampToISO(data.createdAt),
+    };
+  } finally {
+    release();
+  }
 }

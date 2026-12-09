@@ -3,6 +3,7 @@ import { useStore } from '@/context/StoreContext';
 import * as Network from 'expo-network';
 import { useEffect, useRef } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
+import { trackResource } from '@/lib/resourceTracker';
 
 /**
  * Hook lifecycle aplikasi (Week 12 / Sprint 10), dipasang sekali di RootNavigator:
@@ -31,6 +32,8 @@ export function useAppLifecycle(): void {
   }, [user, refresh, showToast, persistFilters]);
 
   useEffect(() => {
+    let isMounted = true;
+    const release = trackResource('subscription', 'useAppLifecycle:appState');
     const subscription = AppState.addEventListener(
       'change',
       async (nextAppState: AppStateStatus) => {
@@ -52,9 +55,11 @@ export function useAppLifecycle(): void {
             const net = await Network.getNetworkStateAsync();
             const isOnline =
               Boolean(net.isConnected) && net.isInternetReachable !== false;
-            if (!isOnline) return;
+            if (!isOnline || !isMounted) return;
             await refreshRef.current();
-            showToastRef.current('Data diperbarui');
+            if (isMounted) {
+              showToastRef.current('Data diperbarui');
+            }
           } catch {
             // abaikan error jaringan sesaat saat kembali ke foreground
           }
@@ -63,7 +68,9 @@ export function useAppLifecycle(): void {
     );
 
     return () => {
+      isMounted = false;
       subscription.remove();
+      release();
     };
   }, []);
 }
