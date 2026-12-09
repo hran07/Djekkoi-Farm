@@ -1,14 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
-  Image,
   Modal,
   TouchableWithoutFeedback,
   Alert,
 } from 'react-native';
+import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { Paths, File } from 'expo-file-system';
@@ -33,28 +33,60 @@ export const PhotoField: React.FC<PhotoFieldProps> = ({
   const theme = useTheme();
   const { showToast } = useStore();
   const [pickerModalVisible, setPickerModalVisible] = useState(false);
+  const isMountedRef = useRef(true);
 
-  const processAndSaveImage = async (sourceUri: string, origWidth?: number, origHeight?: number) => {
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const processAndSaveImage = async (
+    sourceUri: string,
+    origWidth?: number,
+    origHeight?: number,
+    sourceLabel: 'camera' | 'gallery' = 'gallery',
+    fallbackAssetSize?: number
+  ) => {
     try {
       const maxSide = 720;
-      const width = origWidth || 720;
-      const height = origHeight || 720;
-      let targetW = width;
-      let targetH = height;
+      let resizeAction: ImageManipulator.Action;
 
-      if (Math.max(width, height) > maxSide) {
-        if (width >= height) {
-          targetW = maxSide;
-          targetH = Math.round((maxSide * height) / width);
-        } else {
-          targetH = maxSide;
-          targetW = Math.round((maxSide * width) / height);
+      if (origWidth && origHeight) {
+        let targetW = origWidth;
+        let targetH = origHeight;
+
+        if (Math.max(origWidth, origHeight) > maxSide) {
+          if (origWidth >= origHeight) {
+            targetW = maxSide;
+            targetH = Math.round((maxSide * origHeight) / origWidth);
+          } else {
+            targetH = maxSide;
+            targetW = Math.round((maxSide * origWidth) / origHeight);
+          }
+        }
+        resizeAction = { resize: { width: targetW, height: targetH } };
+      } else {
+        // Fallback aman: pertahankan rasio aspek asli jika dimensi tidak tersedia
+        resizeAction = { resize: { width: maxSide } };
+      }
+
+      let beforeBytes: number | null = fallbackAssetSize ?? null;
+      if (__DEV__) {
+        try {
+          const origFile = new File(sourceUri);
+          if (origFile.exists && origFile.size > 0) {
+            beforeBytes = origFile.size;
+          }
+        } catch {
+          // Abaikan bila URI sumber tidak bisa diakses langsung sebagai File
         }
       }
 
       const manipulated = await ImageManipulator.manipulateAsync(
         sourceUri,
-        [{ resize: { width: targetW, height: targetH } }],
+        [resizeAction],
         { compress: 0.72, format: ImageManipulator.SaveFormat.JPEG }
       );
 
@@ -64,10 +96,27 @@ export const PhotoField: React.FC<PhotoFieldProps> = ({
 
       await sourceFile.copy(destFile);
 
-      onPhotoSelected(destFile.uri);
+      if (__DEV__) {
+        const afterBytes = destFile.exists ? destFile.size : sourceFile.size;
+        const beforeKb = beforeBytes !== null ? (beforeBytes / 1024).toFixed(1) : 'N/A';
+        const afterKb = (afterBytes / 1024).toFixed(1);
+        const savedPct =
+          beforeBytes && beforeBytes > 0
+            ? `${Math.round((1 - afterBytes / beforeBytes) * 100)}%`
+            : 'N/A';
+        console.log(
+          `[PhotoField] source=${sourceLabel} ${origWidth ?? '?'}x${origHeight ?? '?'} (${beforeKb} KB) -> ${manipulated.width}x${manipulated.height} (${afterKb} KB), saved=${savedPct}`
+        );
+      }
+
+      if (isMountedRef.current) {
+        onPhotoSelected(destFile.uri);
+      }
     } catch (e) {
       console.error('Failed to process image:', e);
-      showToast('Foto tidak bisa dibaca');
+      if (isMountedRef.current) {
+        showToast('Foto tidak bisa dibaca');
+      }
     }
   };
 
@@ -90,7 +139,7 @@ export const PhotoField: React.FC<PhotoFieldProps> = ({
 
     if (!res.canceled && res.assets && res.assets[0]) {
       const asset = res.assets[0];
-      await processAndSaveImage(asset.uri, asset.width, asset.height);
+      await processAndSaveImage(asset.uri, asset.width, asset.height, 'camera', asset.fileSize);
     }
   };
 
@@ -113,7 +162,7 @@ export const PhotoField: React.FC<PhotoFieldProps> = ({
 
     if (!res.canceled && res.assets && res.assets[0]) {
       const asset = res.assets[0];
-      await processAndSaveImage(asset.uri, asset.width, asset.height);
+      await processAndSaveImage(asset.uri, asset.width, asset.height, 'gallery', asset.fileSize);
     }
   };
 
@@ -135,7 +184,13 @@ export const PhotoField: React.FC<PhotoFieldProps> = ({
       >
         {photoUri ? (
           <View style={styles.previewContainer}>
-            <Image source={{ uri: photoUri }} style={styles.previewImage} resizeMode="cover" />
+            <Image
+              source={{ uri: photoUri }}
+              style={styles.previewImage}
+              contentFit="cover"
+              cachePolicy="memory-disk"
+              transition={150}
+            />
             <TouchableOpacity
               style={[styles.removeBadge, { backgroundColor: theme.bad }]}
               onPress={() => onPhotoSelected(null)}

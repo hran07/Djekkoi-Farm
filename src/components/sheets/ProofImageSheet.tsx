@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Image, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
+import { Image } from 'expo-image';
 import { useTheme } from '@/hooks/useTheme';
 
 interface ProofImageSheetProps {
@@ -12,7 +13,13 @@ export const ProofImageSheet: React.FC<ProofImageSheetProps> = ({ imageUri }) =>
   return (
     <View style={styles.container}>
       <View style={[styles.imageWrap, { backgroundColor: theme.surface2 }]}>
-        <Image source={{ uri: imageUri }} style={styles.image} resizeMode="contain" />
+        <Image
+          source={{ uri: imageUri }}
+          style={styles.image}
+          contentFit="contain"
+          cachePolicy="memory-disk"
+          transition={150}
+        />
       </View>
     </View>
   );

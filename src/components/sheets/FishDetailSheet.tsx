@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, StyleSheet, Image, Alert, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, Alert, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import Svg, { Path, Circle } from 'react-native-svg';
 import MapView, { Marker } from 'react-native-maps';
@@ -97,6 +98,7 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
   const timerReleaseRef = useRef<(() => void) | null>(null);
   const silentRetryTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const silentRetryReleaseRef = useRef<(() => void) | null>(null);
+  const requestReleaseRef = useRef<(() => void) | null>(null);
   const silentRetryCountRef = useRef(0);
 
   const clearTimeoutTimer = useCallback(() => {
@@ -171,7 +173,9 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
         }
       }, DETAIL_TIMEOUT_MS);
 
+      requestReleaseRef.current?.();
       const releaseRequest = trackResource('request', 'FishDetailSheet:getDocFromServer');
+      requestReleaseRef.current = releaseRequest;
       try {
         // Reset koneksi & backoff Firestore HANYA jika diminta (retry/auto-reconnect)
         // Jangan disableNetwork pada pemuatan normal awal karena akan memutus koneksi aktif
@@ -225,6 +229,9 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
           }
         }
       } finally {
+        if (requestReleaseRef.current === releaseRequest) {
+          requestReleaseRef.current = null;
+        }
         releaseRequest();
       }
     },
@@ -319,6 +326,8 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
         clearTimeout(timer);
       }
       releaseInit?.();
+      requestReleaseRef.current?.();
+      requestReleaseRef.current = null;
       clearTimeoutTimer();
       clearSilentRetryTimer();
     };
@@ -509,7 +518,10 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
           <Image
             source={{ uri: fish.foto }}
             style={styles.heroImg}
-            resizeMode="cover"
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            transition={150}
+            recyclingKey={fish.id}
           />
         ) : (
           <KoiArt varietas={fish.varietas} style={styles.heroImg} />

@@ -1,11 +1,13 @@
-import React, { useCallback, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
+  SectionList,
   TouchableOpacity,
   RefreshControl,
+  Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -19,6 +21,23 @@ import { EmptyState } from '@/components/EmptyState';
 import { fdate } from '@/lib/format';
 import { HistoryEntry } from '@/lib/types';
 
+const FILTER_OPTIONS: [string, string][] = [
+  ['all', 'Semua'],
+  ['masuk', 'Masuk'],
+  ['keluar', 'Keluar'],
+  ['edit', 'Perubahan'],
+];
+
+interface HistorySection {
+  title: string;
+  data: HistoryEntry[];
+}
+
+const MemoHistoryRow = memo(({ item }: { item: HistoryEntry }) => (
+  <HistoryItem item={item} />
+));
+MemoHistoryRow.displayName = 'MemoHistoryRow';
+
 export default function RiwayatScreen() {
   const theme = useTheme();
   const router = useRouter();
@@ -26,48 +45,115 @@ export default function RiwayatScreen() {
   const { state, historyFilter, setHistoryFilter, refresh } = useStore();
   const [isRefreshing, setIsRefreshing] = useState(false);
 
+  const mountStartRef = useRef(__DEV__ ? Date.now() : 0);
+  const hasLoggedRef = useRef(false);
+
   const onRefresh = useCallback(async () => {
     setIsRefreshing(true);
     await refresh();
     setIsRefreshing(false);
   }, [refresh]);
 
-  const filteredHistory = state.history.filter((h) => {
-    if (historyFilter === 'all') return true;
-    if (historyFilter === 'masuk') return h.tipe === 'masuk';
-    if (historyFilter === 'keluar') {
-      return h.tipe === 'keluar' && h.tujuan === 'terjual';
+  const filteredHistory = useMemo(
+    () =>
+      state.history.filter((h) => {
+        if (historyFilter === 'all') return true;
+        if (historyFilter === 'masuk') return h.tipe === 'masuk';
+        if (historyFilter === 'keluar') {
+          return h.tipe === 'keluar' && h.tujuan === 'terjual';
+        }
+        if (historyFilter === 'edit') {
+          return (
+            h.tipe === 'edit_ikan' ||
+            h.tipe === 'edit_kolam' ||
+            (h.tipe === 'keluar' && h.tujuan === 'pindah')
+          );
+        }
+        return true;
+      }),
+    [state.history, historyFilter]
+  );
+
+  const sections = useMemo<HistorySection[]>(() => {
+    const groupedEntries: HistorySection[] = [];
+    let currentDate = '';
+    let currentGroup: HistoryEntry[] = [];
+
+    filteredHistory.forEach((h) => {
+      const dateStr = fdate(h.ts);
+      if (dateStr !== currentDate) {
+        if (currentGroup.length > 0) {
+          groupedEntries.push({ title: currentDate, data: currentGroup });
+        }
+        currentDate = dateStr;
+        currentGroup = [h];
+      } else {
+        currentGroup.push(h);
+      }
+    });
+
+    if (currentGroup.length > 0) {
+      groupedEntries.push({ title: currentDate, data: currentGroup });
     }
-    if (historyFilter === 'edit') {
-      return (
-        h.tipe === 'edit_ikan' ||
-        h.tipe === 'edit_kolam' ||
-        (h.tipe === 'keluar' && h.tujuan === 'pindah')
+
+    return groupedEntries;
+  }, [filteredHistory]);
+
+  useEffect(() => {
+    if (__DEV__ && !hasLoggedRef.current) {
+      hasLoggedRef.current = true;
+      console.log(
+        `[PerfMeasure] Riwayat initialRenderMs=${Date.now() - mountStartRef.current} items=${filteredHistory.length} sections=${sections.length}`
       );
     }
-    return true;
-  });
+  }, [filteredHistory.length, sections.length]);
 
-  const groupedEntries: { dateStr: string; items: HistoryEntry[] }[] = [];
-  let currentDate = '';
-  let currentGroup: HistoryEntry[] = [];
+  const keyExtractor = useCallback((item: HistoryEntry) => item.id, []);
 
-  filteredHistory.forEach((h) => {
-    const dateStr = fdate(h.ts);
-    if (dateStr !== currentDate) {
-      if (currentGroup.length > 0) {
-        groupedEntries.push({ dateStr: currentDate, items: currentGroup });
-      }
-      currentDate = dateStr;
-      currentGroup = [h];
-    } else {
-      currentGroup.push(h);
-    }
-  });
+  const renderItem = useCallback(
+    ({ item }: { item: HistoryEntry }) => <MemoHistoryRow item={item} />,
+    []
+  );
 
-  if (currentGroup.length > 0) {
-    groupedEntries.push({ dateStr: currentDate, items: currentGroup });
-  }
+  const renderSectionHeader = useCallback(
+    ({ section }: { section: HistorySection }) => (
+      <Text style={[styles.dayTitle, { color: theme.muted }]}>
+        {section.title}
+      </Text>
+    ),
+    [theme.muted]
+  );
+
+  const listHeader = useMemo(
+    () => (
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.chipsRow}
+        contentContainerStyle={styles.chipsContent}
+      >
+        {FILTER_OPTIONS.map(([key, label]) => (
+          <Chip
+            key={key}
+            label={label}
+            active={historyFilter === key}
+            onPress={() => setHistoryFilter(key)}
+          />
+        ))}
+      </ScrollView>
+    ),
+    [historyFilter, setHistoryFilter]
+  );
+
+  const listEmpty = useMemo(
+    () => (
+      <EmptyState
+        title="Belum ada catatan"
+        description="Riwayat terisi otomatis saat kamu mengubah data."
+      />
+    ),
+    []
+  );
 
   return (
     <View
@@ -118,13 +204,24 @@ export default function RiwayatScreen() {
         </View>
       </View>
 
-      <ScrollView
+      <SectionList
         style={styles.flexOne}
+        sections={sections}
+        keyExtractor={keyExtractor}
+        renderItem={renderItem}
+        renderSectionHeader={renderSectionHeader}
+        ListHeaderComponent={listHeader}
+        ListEmptyComponent={listEmpty}
+        stickySectionHeadersEnabled={false}
         contentContainerStyle={[
           styles.content,
           { paddingBottom: 32 + Math.max(insets.bottom, 12) },
         ]}
         showsVerticalScrollIndicator={false}
+        initialNumToRender={12}
+        maxToRenderPerBatch={10}
+        windowSize={7}
+        removeClippedSubviews={Platform.OS === 'android'}
         refreshControl={
           <RefreshControl
             refreshing={isRefreshing}
@@ -132,48 +229,7 @@ export default function RiwayatScreen() {
             tintColor={theme.accent}
           />
         }
-      >
-        {/* Filter Chips */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.chipsRow}
-          contentContainerStyle={styles.chipsContent}
-        >
-          {[
-            ['all', 'Semua'],
-            ['masuk', 'Masuk'],
-            ['keluar', 'Keluar'],
-            ['edit', 'Perubahan'],
-          ].map(([key, label]) => (
-            <Chip
-              key={key}
-              label={label}
-              active={historyFilter === key}
-              onPress={() => setHistoryFilter(key)}
-            />
-          ))}
-        </ScrollView>
-
-        {/* Grouped History List / Empty State */}
-        {groupedEntries.length > 0 ? (
-          groupedEntries.map((group) => (
-            <View key={group.dateStr} style={styles.groupContainer}>
-              <Text style={[styles.dayTitle, { color: theme.muted }]}>
-                {group.dateStr}
-              </Text>
-              {group.items.map((item) => (
-                <HistoryItem key={item.id} item={item} />
-              ))}
-            </View>
-          ))
-        ) : (
-          <EmptyState
-            title="Belum ada catatan"
-            description="Riwayat terisi otomatis saat kamu mengubah data."
-          />
-        )}
-      </ScrollView>
+      />
     </View>
   );
 }
@@ -223,9 +279,6 @@ const styles = StyleSheet.create({
   },
   chipsContent: {
     paddingRight: 8,
-  },
-  groupContainer: {
-    marginBottom: 12,
   },
   dayTitle: {
     fontFamily: FontNames.sansBold,

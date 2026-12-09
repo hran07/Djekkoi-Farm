@@ -103,6 +103,7 @@ export default function ChatScreen() {
     let cancelled = false;
     if (!user || !conversationId) return;
 
+    const releaseReq = trackResource("request", "chat:resolveConversation");
     const run = async () => {
       try {
         const targetSellerId = sellerId || "";
@@ -121,7 +122,7 @@ export default function ChatScreen() {
             productId: targetProductId,
             productName: targetProductName,
           });
-          if (!cancelled) {
+          if (!cancelled && isMountedRef.current) {
             setConversation(conv);
             setAccess("ok");
           }
@@ -131,7 +132,7 @@ export default function ChatScreen() {
             String(conversationId),
             user.uid,
           );
-          if (!cancelled) {
+          if (!cancelled && isMountedRef.current) {
             if (conv) {
               setConversation(conv);
               setAccess("ok");
@@ -142,11 +143,12 @@ export default function ChatScreen() {
         }
       } catch (err: any) {
         console.warn("[ChatScreen] resolve conversation warning:", err?.message || err);
-        if (!cancelled) {
+        if (!cancelled && isMountedRef.current) {
           setAccess(err?.code === "permission-denied" ? "notfound" : "error");
         }
       } finally {
-        if (!cancelled) {
+        releaseReq();
+        if (!cancelled && isMountedRef.current) {
           setIsLoading(false);
         }
       }
@@ -155,6 +157,7 @@ export default function ChatScreen() {
     run();
     return () => {
       cancelled = true;
+      releaseReq();
     };
   }, [
     user,

@@ -119,7 +119,7 @@ async function fetchWithTimeout(
   const onExternalAbort = () => {
     controller.abort();
   };
-  externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+  externalSignal?.addEventListener('abort', onExternalAbort);
 
   const timer = setTimeout(() => {
     releaseTimer();

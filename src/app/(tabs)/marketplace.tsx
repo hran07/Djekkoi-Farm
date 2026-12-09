@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  Image,
+  Platform,
   RefreshControl,
   StyleSheet,
   Text,
@@ -10,6 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { Badge, BadgeType } from '@/components/Badge';
@@ -42,6 +43,182 @@ const PAGE_SIZE = 10;
 const FETCH_TIMEOUT_MS = 10000;
 const MAX_SILENT_RETRIES = 5;
 const SILENT_RETRY_INTERVAL_MS = 3000;
+
+const SORT_OPTIONS: { key: SortOption; label: string }[] = [
+  { key: 'newest', label: 'Terbaru' },
+  { key: 'price_asc', label: 'Harga Terendah' },
+  { key: 'price_desc', label: 'Harga Tertinggi' },
+  { key: 'size_desc', label: 'Ukuran Terbesar' },
+];
+
+function getConditionBadgeType(kondisi: string): BadgeType {
+  if (kondisi === 'Sehat') return 'ok';
+  if (kondisi === 'Sakit') return 'bad';
+  return 'warn';
+}
+
+interface MarketplaceProductCardProps {
+  product: MarketplaceProduct;
+  isOwner: boolean;
+  distanceBadge: string | null;
+  onOpenDetail: (product: MarketplaceProduct) => void;
+  onToggleDisplay: (id: string) => void;
+}
+
+const MarketplaceProductCard: React.FC<MarketplaceProductCardProps> = memo(
+  ({ product, isOwner, distanceBadge, onOpenDetail, onToggleDisplay }) => {
+    const theme = useTheme();
+
+    const handleDetailPress = useCallback(() => {
+      onOpenDetail(product);
+    }, [onOpenDetail, product]);
+
+    const handleTogglePress = useCallback(() => {
+      onToggleDisplay(product.id);
+    }, [onToggleDisplay, product.id]);
+
+    return (
+      <View
+        style={[
+          styles.productCard,
+          { backgroundColor: theme.surface, borderColor: theme.line },
+        ]}
+      >
+        {/* Gambar Produk */}
+        <View
+          style={[styles.productImageWrap, { backgroundColor: theme.surface2 }]}
+        >
+          {product.foto ? (
+            <Image
+              source={{ uri: product.foto }}
+              style={styles.productImage}
+              contentFit="cover"
+              cachePolicy="memory-disk"
+              transition={150}
+              recyclingKey={product.id}
+            />
+          ) : (
+            <KoiArt varietas={product.varietas} style={styles.productImage} />
+          )}
+
+          {/* Overlays */}
+          <View style={styles.imgTagRow}>
+            <View
+              style={[
+                styles.gradeTag,
+                { backgroundColor: 'rgba(0, 0, 0, 0.72)' },
+              ]}
+            >
+              <Text style={styles.gradeTagText}>Grade {product.grade}</Text>
+            </View>
+          </View>
+        </View>
+
+        {/* Card Body */}
+        <View style={styles.productBody}>
+          {/* Title & Condition */}
+          <View style={styles.productTitleRow}>
+            <Text
+              style={[styles.productTitle, { color: theme.ink }]}
+              numberOfLines={1}
+            >
+              {product.varietas}
+            </Text>
+            <Badge
+              label={product.kondisi}
+              type={getConditionBadgeType(product.kondisi)}
+            />
+          </View>
+
+          {/* Specs */}
+          <Text style={[styles.productSpecs, { color: theme.muted }]}>
+            {product.ukuran} cm • {product.kelamin} • {product.asal || 'Lokal'}
+          </Text>
+
+          {/* Kolam & Stok */}
+          <View style={styles.metaRow}>
+            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Text style={[styles.metaPond, { color: theme.ink }]} numberOfLines={1}>
+                📍 {product.storeName || product.kolamName || '-'}
+              </Text>
+              {distanceBadge && (
+                <Text style={{ fontSize: 11, color: theme.accent, fontFamily: FontNames.sansSemiBold }}>
+                  ({distanceBadge})
+                </Text>
+              )}
+            </View>
+            <Text style={[styles.metaStock, { color: theme.accent }]}>
+              {product.jumlah} ekor tersedia
+            </Text>
+          </View>
+
+          {/* Price Box */}
+          <View
+            style={[
+              styles.priceBox,
+              { backgroundColor: theme.surface2, borderColor: theme.line },
+            ]}
+          >
+            <View>
+              <Text style={[styles.priceSub, { color: theme.muted }]}>
+                Harga Penjualan
+              </Text>
+              <Text style={[styles.priceMain, { color: theme.red }]}>
+                {rp(product.hargaJual)}
+                <Text style={[styles.pricePer, { color: theme.muted }]}>
+                  {' '}
+                  / ekor
+                </Text>
+              </Text>
+            </View>
+            {product.jumlah > 1 && (
+              <Text style={[styles.priceTotal, { color: theme.muted }]}>
+                Total: {rp(product.hargaJual * product.jumlah)}
+              </Text>
+            )}
+          </View>
+
+          {/* Peternak */}
+          <View style={styles.sellerRow}>
+            <Text style={[styles.sellerLabel, { color: theme.muted }]}>
+              Peternak:
+            </Text>
+            <Text
+              style={[styles.sellerName, { color: theme.ink }]}
+              numberOfLines={1}
+            >
+              {product.sellerName || 'Djekkoi Farm'}
+              {isOwner ? ' (Anda)' : ''}
+            </Text>
+          </View>
+
+          {/* Action Buttons */}
+          <View style={styles.cardActions}>
+            <Button
+              variant="pri"
+              style={styles.detailBtn}
+              onPress={handleDetailPress}
+            >
+              Lihat Detail
+            </Button>
+            {isOwner && (
+              <Button
+                variant="ghost"
+                style={styles.disconnectBtn}
+                onPress={handleTogglePress}
+              >
+                Batal Jual
+              </Button>
+            )}
+          </View>
+        </View>
+      </View>
+    );
+  }
+);
+MarketplaceProductCard.displayName = 'MarketplaceProductCard';
+
+const ItemSeparator = () => <View style={{ height: 12 }} />;
 
 function parseProduct(docSnap: QueryDocumentSnapshot): MarketplaceProduct {
   const d = docSnap.data();
@@ -170,6 +347,8 @@ export default function MarketplaceScreen() {
   const activeTimerReleaseRef = useRef<(() => void) | null>(null);
   const silentRetryTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const silentRetryReleaseRef = useRef<(() => void) | null>(null);
+  const firstReqReleaseRef = useRef<(() => void) | null>(null);
+  const nextReqReleaseRef = useRef<(() => void) | null>(null);
   const silentRetryCountRef = useRef(0);
 
   const clearActiveTimer = useCallback(() => {
@@ -236,7 +415,9 @@ export default function MarketplaceScreen() {
         }
       }, FETCH_TIMEOUT_MS);
 
+      firstReqReleaseRef.current?.();
       const releaseRequest = trackResource('request', 'Marketplace:fetchFirstPage');
+      firstReqReleaseRef.current = releaseRequest;
       try {
         // Reset koneksi & backoff Firestore HANYA jika diminta (retry/pull-to-refresh/auto-reconnect)
         if (isRetry) {
@@ -287,6 +468,9 @@ export default function MarketplaceScreen() {
           }
         }
       } finally {
+        if (firstReqReleaseRef.current === releaseRequest) {
+          firstReqReleaseRef.current = null;
+        }
         releaseRequest();
       }
     },
@@ -305,7 +489,9 @@ export default function MarketplaceScreen() {
     isFetchingMoreRef.current = true;
     setFetchStatus('loading-more');
 
+    nextReqReleaseRef.current?.();
     const releaseRequest = trackResource('request', 'Marketplace:fetchNextPage');
+    nextReqReleaseRef.current = releaseRequest;
     try {
       const col = collection(db, 'marketplace_products');
       const q = firestoreQuery(
@@ -339,6 +525,9 @@ export default function MarketplaceScreen() {
       }
     } finally {
       isFetchingMoreRef.current = false;
+      if (nextReqReleaseRef.current === releaseRequest) {
+        nextReqReleaseRef.current = null;
+      }
       releaseRequest();
     }
   }, [user, fetchStatus, sortOption]);
@@ -451,6 +640,10 @@ export default function MarketplaceScreen() {
       isFetchingMoreRef.current = false;
       clearTimeout(initTimer);
       releaseInit();
+      firstReqReleaseRef.current?.();
+      firstReqReleaseRef.current = null;
+      nextReqReleaseRef.current?.();
+      nextReqReleaseRef.current = null;
       clearActiveTimer();
       clearSilentRetryTimer();
     };
@@ -484,250 +677,149 @@ export default function MarketplaceScreen() {
     }
   }, [searchText, filteredProducts.length, fetchStatus, fetchNextPage]);
 
-  const getConditionBadgeType = (kondisi: string): BadgeType => {
-    if (kondisi === 'Sehat') return 'ok';
-    if (kondisi === 'Sakit') return 'bad';
-    return 'warn';
-  };
+  const mountStartRef = useRef(__DEV__ ? Date.now() : 0);
+  const hasLoggedInitialRenderRef = useRef(false);
 
-  // ─── Header FlatList ──────────────────────────────────────────────
-  const ListHeader = (
-    <View>
-      {/* Top Header */}
-      <View style={styles.headerRow}>
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.title, { color: theme.ink }]}>Marketplace</Text>
-          <Text style={[styles.sub, { color: theme.muted }]}>
-            Semua ikan yang sedang dijual oleh para peternak.
-          </Text>
-        </View>
-      </View>
+  useEffect(() => {
+    if (__DEV__ && !hasLoggedInitialRenderRef.current && fetchStatus === 'done') {
+      hasLoggedInitialRenderRef.current = true;
+      console.log(
+        `[PerfMeasure] Marketplace initialRenderMs=${Date.now() - mountStartRef.current} items=${filteredProducts.length}`
+      );
+    }
+  }, [fetchStatus, filteredProducts.length]);
 
-      {/* Search Bar */}
-      <View
-        style={[
-          styles.searchWrap,
-          { backgroundColor: theme.surface, borderColor: theme.line },
-        ]}
-      >
-        <Svg
-          width={18}
-          height={18}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke={theme.muted}
-          strokeWidth={2}
-          strokeLinecap="round"
-        >
-          <Path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-        </Svg>
-        <TextInput
-          style={[styles.searchInput, { color: theme.ink }]}
-          value={searchText}
-          onChangeText={setSearchText}
-          placeholder="Cari varietas, peternak, asal..."
-          placeholderTextColor={theme.muted}
-        />
-        {Boolean(searchText) && (
-          <TouchableOpacity onPress={() => setSearchText('')} hitSlop={10}>
-            <Text style={{ color: theme.muted, fontSize: 16 }}>✕</Text>
-          </TouchableOpacity>
-        )}
-      </View>
-
-      {/* Chip Urutan (Tanpa teks "Urutkan") */}
-      <View style={styles.sortRow}>
-        <FlatList
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.sortContent}
-          data={[
-            { key: 'newest', label: 'Terbaru' },
-            { key: 'price_asc', label: 'Harga Terendah' },
-            { key: 'price_desc', label: 'Harga Tertinggi' },
-            { key: 'size_desc', label: 'Ukuran Terbesar' },
-          ] as { key: SortOption; label: string }[]}
-          keyExtractor={(item) => item.key}
-          renderItem={({ item }) => (
-            <TouchableOpacity
-              style={[
-                styles.sortChip,
-                sortOption === item.key && {
-                  backgroundColor: theme.accentSoft,
-                  borderColor: theme.accent,
-                },
-                { borderColor: theme.line },
-              ]}
-              onPress={() => handleSelectSort(item.key)}
-            >
-              <Text
-                style={[
-                  styles.sortChipText,
-                  {
-                    color:
-                      sortOption === item.key ? theme.accent : theme.muted,
-                  },
-                ]}
-              >
-                {item.label}
-              </Text>
-            </TouchableOpacity>
-          )}
-        />
-      </View>
-    </View>
+  const handleOpenDetail = useCallback(
+    (product: MarketplaceProduct) => {
+      openSheet('fishDetail', product);
+    },
+    [openSheet]
   );
 
-  // ─── Render Item Produk ───────────────────────────────────────────
-  const renderItem = ({ item: product }: { item: MarketplaceProduct }) => {
-    const isOwner = product.userId === user?.uid;
-    const sessionCoords = getCachedSessionCoords();
-    const distanceBadge =
-      sessionCoords &&
-      typeof product.storeLat === 'number' &&
-      typeof product.storeLng === 'number'
-        ? formatDistance(
-            haversineMeters(sessionCoords, { lat: product.storeLat, lng: product.storeLng })
-          )
-        : null;
-    return (
-      <View
-        style={[
-          styles.productCard,
-          { backgroundColor: theme.surface, borderColor: theme.line },
-        ]}
-      >
-        {/* Gambar Produk */}
-        <View
-          style={[styles.productImageWrap, { backgroundColor: theme.surface2 }]}
-        >
-          {product.foto ? (
-            <Image
-              source={{ uri: product.foto }}
-              style={styles.productImage}
-              resizeMode="cover"
-            />
-          ) : (
-            <KoiArt varietas={product.varietas} style={styles.productImage} />
-          )}
+  const handleToggleDisplay = useCallback(
+    (id: string) => {
+      toggleDisplay(id);
+    },
+    [toggleDisplay]
+  );
 
-          {/* Overlays */}
-          <View style={styles.imgTagRow}>
-            <View
-              style={[
-                styles.gradeTag,
-                { backgroundColor: 'rgba(0, 0, 0, 0.72)' },
-              ]}
-            >
-              <Text style={styles.gradeTagText}>Grade {product.grade}</Text>
-            </View>
+  // ─── Header FlatList ──────────────────────────────────────────────
+  const ListHeader = useMemo(
+    () => (
+      <View>
+        {/* Top Header */}
+        <View style={styles.headerRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.title, { color: theme.ink }]}>Marketplace</Text>
+            <Text style={[styles.sub, { color: theme.muted }]}>
+              Semua ikan yang sedang dijual oleh para peternak.
+            </Text>
           </View>
         </View>
 
-        {/* Card Body */}
-        <View style={styles.productBody}>
-          {/* Title & Condition */}
-          <View style={styles.productTitleRow}>
-            <Text
-              style={[styles.productTitle, { color: theme.ink }]}
-              numberOfLines={1}
-            >
-              {product.varietas}
-            </Text>
-            <Badge
-              label={product.kondisi}
-              type={getConditionBadgeType(product.kondisi)}
-            />
-          </View>
-
-          {/* Specs */}
-          <Text style={[styles.productSpecs, { color: theme.muted }]}>
-            {product.ukuran} cm • {product.kelamin} • {product.asal || 'Lokal'}
-          </Text>
-
-          {/* Kolam & Stok */}
-          <View style={styles.metaRow}>
-            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              <Text style={[styles.metaPond, { color: theme.ink }]} numberOfLines={1}>
-                📍 {product.storeName || product.kolamName || '-'}
-              </Text>
-              {distanceBadge && (
-                <Text style={{ fontSize: 11, color: theme.accent, fontFamily: FontNames.sansSemiBold }}>
-                  ({distanceBadge})
-                </Text>
-              )}
-            </View>
-            <Text style={[styles.metaStock, { color: theme.accent }]}>
-              {product.jumlah} ekor tersedia
-            </Text>
-          </View>
-
-          {/* Price Box */}
-          <View
-            style={[
-              styles.priceBox,
-              { backgroundColor: theme.surface2, borderColor: theme.line },
-            ]}
+        {/* Search Bar */}
+        <View
+          style={[
+            styles.searchWrap,
+            { backgroundColor: theme.surface, borderColor: theme.line },
+          ]}
+        >
+          <Svg
+            width={18}
+            height={18}
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke={theme.muted}
+            strokeWidth={2}
+            strokeLinecap="round"
           >
-            <View>
-              <Text style={[styles.priceSub, { color: theme.muted }]}>
-                Harga Penjualan
-              </Text>
-              <Text style={[styles.priceMain, { color: theme.red }]}>
-                {rp(product.hargaJual)}
-                <Text style={[styles.pricePer, { color: theme.muted }]}>
-                  {' '}
-                  / ekor
-                </Text>
-              </Text>
-            </View>
-            {product.jumlah > 1 && (
-              <Text style={[styles.priceTotal, { color: theme.muted }]}>
-                Total: {rp(product.hargaJual * product.jumlah)}
-              </Text>
-            )}
-          </View>
+            <Path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+          </Svg>
+          <TextInput
+            style={[styles.searchInput, { color: theme.ink }]}
+            value={searchText}
+            onChangeText={setSearchText}
+            placeholder="Cari varietas, peternak, asal..."
+            placeholderTextColor={theme.muted}
+          />
+          {Boolean(searchText) && (
+            <TouchableOpacity onPress={() => setSearchText('')} hitSlop={10}>
+              <Text style={{ color: theme.muted, fontSize: 16 }}>✕</Text>
+            </TouchableOpacity>
+          )}
+        </View>
 
-          {/* Peternak */}
-          <View style={styles.sellerRow}>
-            <Text style={[styles.sellerLabel, { color: theme.muted }]}>
-              Peternak:
-            </Text>
-            <Text
-              style={[styles.sellerName, { color: theme.ink }]}
-              numberOfLines={1}
-            >
-              {product.sellerName || 'Djekkoi Farm'}
-              {isOwner ? ' (Anda)' : ''}
-            </Text>
-          </View>
-
-          {/* Action Buttons */}
-          <View style={styles.cardActions}>
-            <Button
-              variant="pri"
-              style={styles.detailBtn}
-              onPress={() => openSheet('fishDetail', product)}
-            >
-              Lihat Detail
-            </Button>
-            {isOwner && (
-              <Button
-                variant="ghost"
-                style={styles.disconnectBtn}
-                onPress={() => toggleDisplay(product.id)}
+        {/* Chip Urutan (Tanpa teks "Urutkan") */}
+        <View style={styles.sortRow}>
+          <FlatList
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.sortContent}
+            data={SORT_OPTIONS}
+            keyExtractor={(item) => item.key}
+            renderItem={({ item }) => (
+              <TouchableOpacity
+                style={[
+                  styles.sortChip,
+                  sortOption === item.key && {
+                    backgroundColor: theme.accentSoft,
+                    borderColor: theme.accent,
+                  },
+                  { borderColor: theme.line },
+                ]}
+                onPress={() => handleSelectSort(item.key)}
               >
-                Batal Jual
-              </Button>
+                <Text
+                  style={[
+                    styles.sortChipText,
+                    {
+                      color:
+                        sortOption === item.key ? theme.accent : theme.muted,
+                    },
+                  ]}
+                >
+                  {item.label}
+                </Text>
+              </TouchableOpacity>
             )}
-          </View>
+          />
         </View>
       </View>
-    );
-  };
+    ),
+    [theme.ink, theme.muted, theme.surface, theme.line, theme.accentSoft, theme.accent, searchText, sortOption, handleSelectSort]
+  );
+
+  // ─── KeyExtractor & Render Item Produk (Stabil) ───────────────────
+  const keyExtractor = useCallback((item: MarketplaceProduct) => item.id, []);
+
+  const renderItem = useCallback(
+    ({ item: product }: { item: MarketplaceProduct }) => {
+      const isOwner = product.userId === user?.uid;
+      const sessionCoords = getCachedSessionCoords();
+      const distanceBadge =
+        sessionCoords &&
+        typeof product.storeLat === 'number' &&
+        typeof product.storeLng === 'number'
+          ? formatDistance(
+              haversineMeters(sessionCoords, { lat: product.storeLat, lng: product.storeLng })
+            )
+          : null;
+
+      return (
+        <MarketplaceProductCard
+          product={product}
+          isOwner={isOwner}
+          distanceBadge={distanceBadge}
+          onOpenDetail={handleOpenDetail}
+          onToggleDisplay={handleToggleDisplay}
+        />
+      );
+    },
+    [user?.uid, handleOpenDetail, handleToggleDisplay]
+  );
 
   // ─── Empty & Error State ──────────────────────────────────────────
-  const renderEmptyOrError = () => {
+  const renderEmptyOrError = useCallback(() => {
     // 1. Loading first page: Tampilkan 3 kartu Skeleton
     if (fetchStatus === 'loading-first') {
       return (
@@ -841,21 +933,35 @@ export default function MarketplaceScreen() {
     }
 
     return null;
-  };
+  }, [fetchStatus, theme.surface, theme.line, theme.surface2, theme.muted, theme.ink, theme.accentSoft, theme.accent, handleRetry, products.length, searchText]);
 
   // ─── Footer FlatList ──────────────────────────────────────────────
-  const ListFooter =
-    fetchStatus === 'loading-more' ? (
-      <View style={styles.loadMoreSpinner}>
-        <ActivityIndicator size="small" color={theme.muted} />
-      </View>
-    ) : undefined;
+  const ListFooter = useMemo(
+    () =>
+      fetchStatus === 'loading-more' ? (
+        <View style={styles.loadMoreSpinner}>
+          <ActivityIndicator size="small" color={theme.muted} />
+        </View>
+      ) : undefined,
+    [fetchStatus, theme.muted]
+  );
+
+  const handleEndReached = useCallback(() => {
+    if (
+      !isRefreshing &&
+      !isFetchingMoreRef.current &&
+      fetchStatus === 'done' &&
+      hasMoreRef.current
+    ) {
+      fetchNextPage();
+    }
+  }, [isRefreshing, fetchStatus, fetchNextPage]);
 
   return (
     <View style={[styles.container, { backgroundColor: theme.bg }]}>
       <FlatList
         data={fetchStatus === 'loading-first' ? [] : filteredProducts}
-        keyExtractor={(item) => item.id}
+        keyExtractor={keyExtractor}
         renderItem={renderItem}
         ListHeaderComponent={ListHeader}
         ListEmptyComponent={renderEmptyOrError}
@@ -866,15 +972,11 @@ export default function MarketplaceScreen() {
         ]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
-        onEndReached={() => {
-          if (
-            !isRefreshing &&
-            fetchStatus === 'done' &&
-            hasMoreRef.current
-          ) {
-            fetchNextPage();
-          }
-        }}
+        initialNumToRender={5}
+        maxToRenderPerBatch={5}
+        windowSize={5}
+        removeClippedSubviews={Platform.OS === 'android'}
+        onEndReached={handleEndReached}
         onEndReachedThreshold={0.4}
         refreshControl={
           <RefreshControl
@@ -883,7 +985,7 @@ export default function MarketplaceScreen() {
             tintColor={theme.accent}
           />
         }
-        ItemSeparatorComponent={() => <View style={{ height: 12 }} />}
+        ItemSeparatorComponent={ItemSeparator}
       />
     </View>
   );

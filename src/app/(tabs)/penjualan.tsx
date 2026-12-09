@@ -1,5 +1,6 @@
-import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Image, RefreshControl } from 'react-native';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { View, Text, StyleSheet, SectionList, RefreshControl, Platform } from 'react-native';
+import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/hooks/useTheme';
 import { FontNames } from '@/constants/theme';
@@ -9,6 +10,89 @@ import { Button } from '@/components/Button';
 import { Badge, BadgeType } from '@/components/Badge';
 import { KoiArt } from '@/components/KoiArt';
 import { EmptyState } from '@/components/EmptyState';
+import { Fish } from '@/lib/types';
+
+function getConditionBadgeType(kondisi: string): BadgeType {
+  if (kondisi === 'Sehat') return 'ok';
+  if (kondisi === 'Sakit') return 'bad';
+  return 'warn';
+}
+
+type PenjualanListItem =
+  | { kind: 'sale'; fish: Fish }
+  | { kind: 'emptyDisplay'; id: string }
+  | { kind: 'hidden'; fish: Fish };
+
+interface PenjualanSection {
+  key: 'display' | 'hidden';
+  title?: string;
+  data: PenjualanListItem[];
+}
+
+const MemoSaleRow = memo(({ fish }: { fish: Fish }) => <SaleCard fish={fish} />);
+MemoSaleRow.displayName = 'MemoSaleRow';
+
+const HiddenFishCard = memo(
+  ({ fish, onToggleDisplay }: { fish: Fish; onToggleDisplay: (id: string) => void }) => {
+    const theme = useTheme();
+    const handlePress = useCallback(() => {
+      onToggleDisplay(fish.id);
+    }, [onToggleDisplay, fish.id]);
+
+    return (
+      <View
+        style={[
+          styles.hiddenCard,
+          {
+            backgroundColor: theme.surface,
+            borderColor: theme.line,
+          },
+        ]}
+      >
+        <View style={[styles.photoWrap, { backgroundColor: theme.surface2 }]}>
+          {fish.foto ? (
+            <Image
+              source={{ uri: fish.foto }}
+              style={styles.photo}
+              contentFit="cover"
+              cachePolicy="memory-disk"
+              transition={150}
+              recyclingKey={fish.id}
+            />
+          ) : (
+            <KoiArt varietas={fish.varietas} style={styles.photo} />
+          )}
+        </View>
+
+        <View style={styles.hiddenBody}>
+          <View style={styles.topRow}>
+            <Text style={[styles.varietas, { color: theme.ink }]}>
+              {fish.varietas}
+            </Text>
+            <Badge
+              label={fish.kondisi}
+              type={getConditionBadgeType(fish.kondisi)}
+            />
+          </View>
+
+          <Text style={[styles.meta, { color: theme.muted }]}>
+            {fish.jumlah} ekor, {fish.ukuran} cm
+          </Text>
+
+          <Button
+            variant="default"
+            size="sm"
+            style={styles.showBtn}
+            onPress={handlePress}
+          >
+            Tampilkan di penjualan
+          </Button>
+        </View>
+      </View>
+    );
+  }
+);
+HiddenFishCard.displayName = 'HiddenFishCard';
 
 export default function PenjualanScreen() {
   const theme = useTheme();
@@ -16,29 +100,123 @@ export default function PenjualanScreen() {
   const { state, toggleDisplay, refresh } = useStore();
   const [isRefreshing, setIsRefreshing] = useState(false);
 
+  const mountStartRef = useRef(__DEV__ ? Date.now() : 0);
+  const hasLoggedRef = useRef(false);
+
   const onRefresh = useCallback(async () => {
     setIsRefreshing(true);
     await refresh();
     setIsRefreshing(false);
   }, [refresh]);
 
-  const onDisplayFish = state.fish.filter((f) => f.display);
-  const hiddenDisplayFish = state.fish.filter((f) => !f.display);
+  const onDisplayFish = useMemo(
+    () => state.fish.filter((f) => f.display),
+    [state.fish]
+  );
+  const hiddenDisplayFish = useMemo(
+    () => state.fish.filter((f) => !f.display),
+    [state.fish]
+  );
 
-  const getConditionBadgeType = (kondisi: string): BadgeType => {
-    if (kondisi === 'Sehat') return 'ok';
-    if (kondisi === 'Sakit') return 'bad';
-    return 'warn';
-  };
+  useEffect(() => {
+    if (__DEV__ && !hasLoggedRef.current) {
+      hasLoggedRef.current = true;
+      console.log(
+        `[PerfMeasure] Penjualan initialRenderMs=${Date.now() - mountStartRef.current} display=${onDisplayFish.length} hidden=${hiddenDisplayFish.length}`
+      );
+    }
+  }, [onDisplayFish.length, hiddenDisplayFish.length]);
+
+  const sections = useMemo<PenjualanSection[]>(() => {
+    const result: PenjualanSection[] = [
+      {
+        key: 'display',
+        data:
+          onDisplayFish.length > 0
+            ? onDisplayFish.map((fish) => ({ kind: 'sale', fish }))
+            : [{ kind: 'emptyDisplay', id: 'empty-display' }],
+      },
+    ];
+
+    if (hiddenDisplayFish.length > 0) {
+      result.push({
+        key: 'hidden',
+        title: 'Belum ditampilkan',
+        data: hiddenDisplayFish.map((fish) => ({ kind: 'hidden', fish })),
+      });
+    }
+
+    return result;
+  }, [onDisplayFish, hiddenDisplayFish]);
+
+  const keyExtractor = useCallback((item: PenjualanListItem) => {
+    if (item.kind === 'emptyDisplay') return item.id;
+    return `${item.kind}:${item.fish.id}`;
+  }, []);
+
+  const renderItem = useCallback(
+    ({ item }: { item: PenjualanListItem }) => {
+      if (item.kind === 'emptyDisplay') {
+        return (
+          <EmptyState
+            title="Belum ada ikan yang ditampilkan"
+            description="Tampilkan ikan dari daftar di bawah."
+          />
+        );
+      }
+      if (item.kind === 'sale') {
+        return <MemoSaleRow fish={item.fish} />;
+      }
+      return <HiddenFishCard fish={item.fish} onToggleDisplay={toggleDisplay} />;
+    },
+    [toggleDisplay]
+  );
+
+  const renderSectionHeader = useCallback(
+    ({ section }: { section: PenjualanSection }) => {
+      if (!section.title) return null;
+      return (
+        <View style={styles.hiddenSection}>
+          <Text style={[styles.secTitle, { color: theme.ink }]}>
+            {section.title}
+          </Text>
+        </View>
+      );
+    },
+    [theme.ink]
+  );
+
+  const listHeader = useMemo(
+    () => (
+      <View>
+        <Text style={[styles.title, { color: theme.ink }]}>Display penjualan</Text>
+        <Text style={[styles.sub, { color: theme.muted }]}>
+          Data di sini otomatis dari data ikan. Ubah harga atau ukuran di tab Ikan dan
+          tampilan ini ikut berubah.
+        </Text>
+      </View>
+    ),
+    [theme.ink, theme.muted]
+  );
 
   return (
-    <ScrollView
+    <SectionList
       style={[styles.container, { backgroundColor: theme.bg }]}
+      sections={sections}
+      keyExtractor={keyExtractor}
+      renderItem={renderItem}
+      renderSectionHeader={renderSectionHeader}
+      ListHeaderComponent={listHeader}
+      stickySectionHeadersEnabled={false}
       contentContainerStyle={[
         styles.content,
         { paddingBottom: 110 + Math.max(insets.bottom, 12) },
       ]}
       showsVerticalScrollIndicator={false}
+      initialNumToRender={6}
+      maxToRenderPerBatch={6}
+      windowSize={5}
+      removeClippedSubviews={Platform.OS === 'android'}
       refreshControl={
         <RefreshControl
           refreshing={isRefreshing}
@@ -46,84 +224,7 @@ export default function PenjualanScreen() {
           tintColor={theme.accent}
         />
       }
-    >
-      <Text style={[styles.title, { color: theme.ink }]}>Display penjualan</Text>
-      <Text style={[styles.sub, { color: theme.muted }]}>
-        Data di sini otomatis dari data ikan. Ubah harga atau ukuran di tab Ikan dan
-        tampilan ini ikut berubah.
-      </Text>
-
-      {/* On Display List */}
-      {onDisplayFish.length > 0 ? (
-        <View style={styles.grid}>
-          {onDisplayFish.map((f) => (
-            <SaleCard key={f.id} fish={f} />
-          ))}
-        </View>
-      ) : (
-        <EmptyState
-          title="Belum ada ikan yang ditampilkan"
-          description="Tampilkan ikan dari daftar di bawah."
-        />
-      )}
-
-      {/* Hidden / Belum Ditampilkan Section */}
-      {hiddenDisplayFish.length > 0 && (
-        <View style={styles.hiddenSection}>
-          <Text style={[styles.secTitle, { color: theme.ink }]}>
-            Belum ditampilkan
-          </Text>
-
-          <View style={styles.hiddenList}>
-            {hiddenDisplayFish.map((f) => (
-              <View
-                key={f.id}
-                style={[
-                  styles.hiddenCard,
-                  {
-                    backgroundColor: theme.surface,
-                    borderColor: theme.line,
-                  },
-                ]}
-              >
-                <View style={[styles.photoWrap, { backgroundColor: theme.surface2 }]}>
-                  {f.foto ? (
-                    <Image source={{ uri: f.foto }} style={styles.photo} resizeMode="cover" />
-                  ) : (
-                    <KoiArt varietas={f.varietas} style={styles.photo} />
-                  )}
-                </View>
-
-                <View style={styles.hiddenBody}>
-                  <View style={styles.topRow}>
-                    <Text style={[styles.varietas, { color: theme.ink }]}>
-                      {f.varietas}
-                    </Text>
-                    <Badge
-                      label={f.kondisi}
-                      type={getConditionBadgeType(f.kondisi)}
-                    />
-                  </View>
-
-                  <Text style={[styles.meta, { color: theme.muted }]}>
-                    {f.jumlah} ekor, {f.ukuran} cm
-                  </Text>
-
-                  <Button
-                    variant="default"
-                    size="sm"
-                    style={styles.showBtn}
-                    onPress={() => toggleDisplay(f.id)}
-                  >
-                    Tampilkan di penjualan
-                  </Button>
-                </View>
-              </View>
-            ))}
-          </View>
-        </View>
-      )}
-    </ScrollView>
+    />
   );
 }
 
@@ -148,9 +249,6 @@ const styles = StyleSheet.create({
     marginBottom: 14,
     lineHeight: 20,
   },
-  grid: {
-    gap: 10,
-  },
   hiddenSection: {
     marginTop: 22,
   },
@@ -159,15 +257,13 @@ const styles = StyleSheet.create({
     fontSize: 19,
     marginBottom: 10,
   },
-  hiddenList: {
-    gap: 10,
-  },
   hiddenCard: {
     flexDirection: 'row',
     borderWidth: 1,
     borderRadius: 16,
     padding: 10,
     gap: 12,
+    marginBottom: 10,
   },
   photoWrap: {
     width: 80,
