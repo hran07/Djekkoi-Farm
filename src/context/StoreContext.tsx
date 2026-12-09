@@ -30,6 +30,7 @@ import React, {
   useEffect,
   useRef,
   useState,
+  useMemo,
 } from "react";
 
 export type SheetType =
@@ -203,11 +204,11 @@ function buildMarketplaceDoc(
     "Peternak Djekkoi";
   const storeFields = store
     ? {
-        storeName: store.name,
-        storeLat: store.lat,
-        storeLng: store.lng,
-        storeAddress: store.address,
-      }
+      storeName: store.name,
+      storeLat: store.lat,
+      storeLng: store.lng,
+      storeAddress: store.address,
+    }
     : {};
 
   return {
@@ -331,21 +332,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
     const valid = p && p.trim().length > 0 ? p : "all";
     pondFilterRef.current = valid;
     setPondFilterState(valid);
-    AsyncStorage.setItem(FILTER_POND_KEY, valid).catch(() => {});
+    AsyncStorage.setItem(FILTER_POND_KEY, valid).catch(() => { });
   }, []);
 
   const setHistoryFilter = useCallback((h: string) => {
     const valid = VALID_HISTORY_FILTERS.has(h) ? h : "all";
     historyFilterRef.current = valid;
     setHistoryFilterState(valid);
-    AsyncStorage.setItem(FILTER_HISTORY_KEY, valid).catch(() => {});
+    AsyncStorage.setItem(FILTER_HISTORY_KEY, valid).catch(() => { });
   }, []);
 
   const setPeriodFilter = useCallback((p: number) => {
     const valid = VALID_PERIOD_FILTERS.has(p) ? p : 30;
     periodFilterRef.current = valid;
     setPeriodFilterState(valid);
-    AsyncStorage.setItem(FILTER_PERIOD_KEY, String(valid)).catch(() => {});
+    AsyncStorage.setItem(FILTER_PERIOD_KEY, String(valid)).catch(() => { });
   }, []);
 
   const persistFilters = useCallback(async () => {
@@ -645,7 +646,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
       setState(stateWithUser);
 
       writeQueueRef.current = writeQueueRef.current
-        .catch(() => {})
+        .catch(() => { })
         .then(async () => {
           try {
             const docRef = doc(db, "user_stores", user.uid);
