@@ -6,7 +6,7 @@
     "@expo-google-fonts/plus-jakarta-sans": "^0.4.2",
     "@expo-google-fonts/shippori-mincho-b1": "^0.4.1",
     "@expo/ui": "~58.0.27",
-    "@react-native-async-storage/async-storage": "2.2.0",
+    "@react-native-async-storage/async-storage": "^2.2.0",
     "expo": "^58.0.0",
     "expo-constants": "~58.0.15",
     "expo-dev-client": "~58.0.18",
