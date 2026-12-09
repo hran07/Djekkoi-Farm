@@ -1,20 +1,23 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, RefreshControl } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/hooks/useTheme';
 import { FontNames, LOW } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
-import { useStore } from '@/context/StoreContext';
+import { useStoreData, useStoreActions, useStoreUI } from '@/context/StoreContext';
 import { PondHero } from '@/components/PondHero';
 import { Chip } from '@/components/Chip';
 import { EmptyState } from '@/components/EmptyState';
 import { fdate, rp, sum } from '@/lib/format';
+import { RenderProbe } from '@/lib/renderProfiler';
 
 export default function DashboardScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { profile } = useAuth();
-  const { state, periodFilter, setPeriodFilter, getPondName, refresh } = useStore();
+  const { state } = useStoreData();
+  const { setPeriodFilter, getPondName, refresh } = useStoreActions();
+  const { periodFilter } = useStoreUI();
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -27,37 +30,58 @@ export default function DashboardScreen() {
 
   const DAY_MS = 86400000;
 
-  // Filter history by period
-  const inPeriod = (ts: string) => {
-    if (periodFilter === 0) return true;
-    const diff = nowMs - new Date(ts).getTime();
-    return diff <= periodFilter * DAY_MS;
-  };
+  const {
+    masukCount,
+    keluarCount,
+    soldCount,
+    movedCount,
+    omzet,
+    laba,
+  } = useMemo(() => {
+    const inPeriod = (ts: string) => {
+      if (periodFilter === 0) return true;
+      const diff = nowMs - new Date(ts).getTime();
+      return diff <= periodFilter * DAY_MS;
+    };
 
-  const periodHistory = state.history.filter((h) => inPeriod(h.ts));
-  const masukCount = sum(
-    periodHistory.filter((h) => h.tipe === 'masuk'),
-    (h) => h.jumlah || 0
-  );
+    const periodHistory = state.history.filter((h) => inPeriod(h.ts));
+    const masuk = sum(
+      periodHistory.filter((h) => h.tipe === 'masuk'),
+      (h) => h.jumlah || 0
+    );
 
-  const keluarList = periodHistory.filter((h) => h.tipe === 'keluar');
-  const soldList = keluarList.filter((h) => h.tujuan === 'terjual');
-  const keluarCount = sum(keluarList, (h) => h.jumlah || 0);
-  const soldCount = sum(soldList, (h) => h.jumlah || 0);
-  const movedCount = keluarCount - soldCount;
+    const keluarList = periodHistory.filter((h) => h.tipe === 'keluar');
+    const soldList = keluarList.filter((h) => h.tujuan === 'terjual');
+    const keluar = sum(keluarList, (h) => h.jumlah || 0);
+    const sold = sum(soldList, (h) => h.jumlah || 0);
+    const moved = keluar - sold;
 
-  const omzet = sum(soldList, (h) => (h.sale?.harga || 0) * (h.jumlah || 0));
-  const laba = sum(
-    soldList,
-    (h) => ((h.sale?.harga || 0) - (h.sale?.beli || 0)) * (h.jumlah || 0)
-  );
+    const totalOmzet = sum(soldList, (h) => (h.sale?.harga || 0) * (h.jumlah || 0));
+    const totalLaba = sum(
+      soldList,
+      (h) => ((h.sale?.harga || 0) - (h.sale?.beli || 0)) * (h.jumlah || 0)
+    );
 
-  const totalFish = sum(state.fish, (f) => f.jumlah);
-  const totalStockValue = sum(state.fish, (f) => f.jumlah * f.hargaJual);
-  const uniqueVarieties = new Set(state.fish.map((f) => f.varietas)).size;
-  const occupiedPondsCount = state.ponds.filter((p) =>
-    state.fish.some((f) => f.kolamId === p.id)
-  ).length;
+    return {
+      masukCount: masuk,
+      keluarCount: keluar,
+      soldCount: sold,
+      movedCount: moved,
+      omzet: totalOmzet,
+      laba: totalLaba,
+    };
+  }, [state.history, periodFilter, nowMs]);
+
+  const { totalFish, totalStockValue, uniqueVarieties, occupiedPondsCount } = useMemo(() => {
+    return {
+      totalFish: sum(state.fish, (f) => f.jumlah),
+      totalStockValue: sum(state.fish, (f) => f.jumlah * f.hargaJual),
+      uniqueVarieties: new Set(state.fish.map((f) => f.varietas)).size,
+      occupiedPondsCount: state.ponds.filter((p) =>
+        state.fish.some((f) => f.kolamId === p.id)
+      ).length,
+    };
+  }, [state.fish, state.ponds]);
 
   const periodLabelMap: Record<number, string> = {
     1: 'hari ini',
@@ -128,8 +152,9 @@ export default function DashboardScreen() {
   );
 
   return (
-    <ScrollView
-      style={[styles.container, { backgroundColor: theme.bg }]}
+    <RenderProbe id="DashboardScreen">
+      <ScrollView
+        style={[styles.container, { backgroundColor: theme.bg }]}
       contentContainerStyle={[
         styles.content,
         { paddingBottom: 130 + Math.max(insets.bottom, 12) },
@@ -333,6 +358,7 @@ export default function DashboardScreen() {
         })}
       </View>
     </ScrollView>
+    </RenderProbe>
   );
 }
 

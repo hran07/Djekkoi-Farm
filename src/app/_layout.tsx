@@ -21,6 +21,7 @@ import { ThemeProvider } from '@/context/ThemeContext';
 import { useAppLifecycle } from '@/hooks/useAppLifecycle';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
 import { useTheme } from '@/hooks/useTheme';
+import { PerfOverlay } from '@/components/PerfOverlay';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -97,6 +98,7 @@ export default function RootLayout() {
       <AuthProvider>
         <StoreProvider>
           <RootNavigator />
+          {__DEV__ && <PerfOverlay />}
         </StoreProvider>
       </AuthProvider>
     </ThemeProvider>

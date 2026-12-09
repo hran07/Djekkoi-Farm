@@ -1,52 +1,63 @@
-import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
+import React, { memo, useCallback } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { Image } from 'expo-image';
 import { useTheme } from '@/hooks/useTheme';
 import { FontNames } from '@/constants/theme';
 import { Fish } from '@/lib/types';
 import { rp } from '@/lib/format';
 import { Badge, BadgeType } from './Badge';
 import { KoiArt } from './KoiArt';
-import { useStore } from '@/context/StoreContext';
+import { useStoreActions } from '@/context/StoreContext';
+import { RenderProbe } from '@/lib/renderProfiler';
 
 interface FishCardProps {
   fish: Fish;
+  pondName?: string;
   onPress?: () => void;
 }
 
-export const FishCard: React.FC<FishCardProps> = ({ fish, onPress }) => {
-  const theme = useTheme();
-  const { openSheet, getPondName } = useStore();
+function getConditionBadgeType(kondisi: string): BadgeType {
+  if (kondisi === 'Sehat') return 'ok';
+  if (kondisi === 'Sakit') return 'bad';
+  return 'warn';
+}
 
-  const handlePress = () => {
+export const FishCard: React.FC<FishCardProps> = memo(({ fish, pondName, onPress }) => {
+  const theme = useTheme();
+  const { openSheet, getPondName } = useStoreActions();
+
+  const handlePress = useCallback(() => {
     if (onPress) {
       onPress();
     } else {
       openSheet('fishDetail', fish);
     }
-  };
+  }, [onPress, openSheet, fish]);
 
-  const getConditionBadgeType = (kondisi: string): BadgeType => {
-    if (kondisi === 'Sehat') return 'ok';
-    if (kondisi === 'Sakit') return 'bad';
-    return 'warn';
-  };
+  const resolvedPondName = pondName ?? getPondName(fish.kolamId);
 
   return (
-    <TouchableOpacity
-      style={[
-        styles.card,
-        {
-          backgroundColor: theme.surface,
-          borderColor: theme.line,
-        },
-      ]}
-      onPress={handlePress}
-      accessibilityRole="button"
-      accessibilityLabel={`Ikan ${fish.varietas}, ${fish.jumlah} ekor`}
-    >
+    <RenderProbe id="FishCard">
+      <TouchableOpacity
+        style={[
+          styles.card,
+          {
+            backgroundColor: theme.surface,
+            borderColor: theme.line,
+          },
+        ]}
+        onPress={handlePress}
+        accessibilityRole="button"
+        accessibilityLabel={`Ikan ${fish.varietas}, ${fish.jumlah} ekor`}
+      >
       <View style={[styles.photoWrap, { backgroundColor: theme.surface2 }]}>
         {fish.foto ? (
-          <Image source={{ uri: fish.foto }} style={styles.photo} resizeMode="cover" />
+          <Image
+            source={{ uri: fish.foto }}
+            style={styles.photo}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+          />
         ) : (
           <KoiArt varietas={fish.varietas} style={styles.photo} />
         )}
@@ -68,7 +79,7 @@ export const FishCard: React.FC<FishCardProps> = ({ fish, onPress }) => {
         </Text>
 
         <Text style={[styles.meta, { color: theme.muted }]}>
-          {fish.jumlah} ekor di {getPondName(fish.kolamId)}
+          {fish.jumlah} ekor di {resolvedPondName}
         </Text>
 
         <Text style={[styles.price, { color: theme.red }]}>
@@ -76,8 +87,9 @@ export const FishCard: React.FC<FishCardProps> = ({ fish, onPress }) => {
         </Text>
       </View>
     </TouchableOpacity>
+    </RenderProbe>
   );
-};
+});
 
 const styles = StyleSheet.create({
   card: {

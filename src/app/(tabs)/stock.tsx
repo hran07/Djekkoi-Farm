@@ -20,6 +20,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { Chip } from '@/components/Chip';
 import { Button } from '@/components/Button';
 import { sum } from '@/lib/format';
+import { RenderProbe } from '@/lib/renderProfiler';
 
 type SubTab = 'display' | 'kolam' | 'ikan';
 
@@ -336,7 +337,8 @@ export default function StockScreen() {
   const [activeTab, setActiveTab] = useState<SubTab>('display');
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.bg }]}>
+    <RenderProbe id="StockScreen">
+      <View style={[styles.container, { backgroundColor: theme.bg }]}>
       {/* ── Page Header & Sub-navbar ─── */}
       <View style={[styles.pageHeader, { borderBottomColor: theme.line }]}>
         <Text style={[styles.pageTitle, { color: theme.ink }]}>Stock</Text>
@@ -385,6 +387,7 @@ export default function StockScreen() {
         {activeTab === 'ikan' && <IkanContent />}
       </View>
     </View>
+    </RenderProbe>
   );
 }
 
