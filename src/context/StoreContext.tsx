@@ -30,6 +30,7 @@ import React, {
   useEffect,
   useRef,
   useState,
+  useMemo,
 } from "react";
 
 export type SheetType =
@@ -105,7 +106,46 @@ interface StoreContextType {
   getPondName: (id: string) => string;
 }
 
-const StoreContext = createContext<StoreContextType | null>(null);
+const StoreDataContext = createContext<Pick<
+  StoreContextType,
+  "state" | "isLoaded"
+> | null>(null);
+const StoreActionsContext = createContext<Pick<
+  StoreContextType,
+  | "setSearchQuery"
+  | "setPondFilter"
+  | "setActivePondDetailId"
+  | "setHistoryFilter"
+  | "setPeriodFilter"
+  | "persistFilters"
+  | "showToast"
+  | "openSheet"
+  | "closeSheet"
+  | "clearStore"
+  | "refresh"
+  | "addFish"
+  | "editFish"
+  | "sellFish"
+  | "moveFish"
+  | "deleteFish"
+  | "toggleDisplay"
+  | "addPond"
+  | "editPond"
+  | "deletePond"
+  | "deleteVarietyHistory"
+  | "getPondName"
+> | null>(null);
+const StoreUIContext = createContext<Pick<
+  StoreContextType,
+  | "searchQuery"
+  | "pondFilter"
+  | "activePondDetailId"
+  | "historyFilter"
+  | "periodFilter"
+  | "filtersHydrated"
+  | "toastMessage"
+  | "activeSheet"
+> | null>(null);
 
 const initialAppState: AppState = {
   ponds: [],
@@ -164,11 +204,11 @@ function buildMarketplaceDoc(
     "Peternak Djekkoi";
   const storeFields = store
     ? {
-        storeName: store.name,
-        storeLat: store.lat,
-        storeLng: store.lng,
-        storeAddress: store.address,
-      }
+      storeName: store.name,
+      storeLat: store.lat,
+      storeLng: store.lng,
+      storeAddress: store.address,
+    }
     : {};
 
   return {
@@ -292,21 +332,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
     const valid = p && p.trim().length > 0 ? p : "all";
     pondFilterRef.current = valid;
     setPondFilterState(valid);
-    AsyncStorage.setItem(FILTER_POND_KEY, valid).catch(() => {});
+    AsyncStorage.setItem(FILTER_POND_KEY, valid).catch(() => { });
   }, []);
 
   const setHistoryFilter = useCallback((h: string) => {
     const valid = VALID_HISTORY_FILTERS.has(h) ? h : "all";
     historyFilterRef.current = valid;
     setHistoryFilterState(valid);
-    AsyncStorage.setItem(FILTER_HISTORY_KEY, valid).catch(() => {});
+    AsyncStorage.setItem(FILTER_HISTORY_KEY, valid).catch(() => { });
   }, []);
 
   const setPeriodFilter = useCallback((p: number) => {
     const valid = VALID_PERIOD_FILTERS.has(p) ? p : 30;
     periodFilterRef.current = valid;
     setPeriodFilterState(valid);
-    AsyncStorage.setItem(FILTER_PERIOD_KEY, String(valid)).catch(() => {});
+    AsyncStorage.setItem(FILTER_PERIOD_KEY, String(valid)).catch(() => { });
   }, []);
 
   const persistFilters = useCallback(async () => {
@@ -606,7 +646,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
       setState(stateWithUser);
 
       writeQueueRef.current = writeQueueRef.current
-        .catch(() => {})
+        .catch(() => { })
         .then(async () => {
           try {
             const docRef = doc(db, "user_stores", user.uid);
@@ -1158,52 +1198,127 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
     [user, saveState, closeSheet, showToast],
   );
 
+  const dataValue = useMemo(
+    () => ({
+      state,
+      isLoaded,
+    }),
+    [state, isLoaded],
+  );
+
+  const actionsValue = useMemo(
+    () => ({
+      setSearchQuery,
+      setPondFilter,
+      setActivePondDetailId,
+      setHistoryFilter,
+      setPeriodFilter,
+      persistFilters,
+      showToast,
+      openSheet,
+      closeSheet,
+      clearStore,
+      refresh,
+      addFish,
+      editFish,
+      sellFish,
+      moveFish,
+      deleteFish,
+      toggleDisplay,
+      addPond,
+      editPond,
+      deletePond,
+      deleteVarietyHistory,
+      getPondName,
+    }),
+    [
+      setSearchQuery,
+      setPondFilter,
+      setActivePondDetailId,
+      setHistoryFilter,
+      setPeriodFilter,
+      persistFilters,
+      showToast,
+      openSheet,
+      closeSheet,
+      clearStore,
+      refresh,
+      addFish,
+      editFish,
+      sellFish,
+      moveFish,
+      deleteFish,
+      toggleDisplay,
+      addPond,
+      editPond,
+      deletePond,
+      deleteVarietyHistory,
+      getPondName,
+    ],
+  );
+
+  const uiValue = useMemo(
+    () => ({
+      searchQuery,
+      pondFilter,
+      activePondDetailId,
+      historyFilter,
+      periodFilter,
+      filtersHydrated,
+      toastMessage,
+      activeSheet,
+    }),
+    [
+      searchQuery,
+      pondFilter,
+      activePondDetailId,
+      historyFilter,
+      periodFilter,
+      filtersHydrated,
+      toastMessage,
+      activeSheet,
+    ],
+  );
+
   return (
-    <StoreContext.Provider
-      value={{
-        state,
-        isLoaded,
-        searchQuery,
-        setSearchQuery,
-        pondFilter,
-        setPondFilter,
-        activePondDetailId,
-        setActivePondDetailId,
-        historyFilter,
-        setHistoryFilter,
-        periodFilter,
-        setPeriodFilter,
-        filtersHydrated,
-        persistFilters,
-        toastMessage,
-        showToast,
-        activeSheet,
-        openSheet,
-        closeSheet,
-        clearStore,
-        refresh,
-        addFish,
-        editFish,
-        sellFish,
-        moveFish,
-        deleteFish,
-        toggleDisplay,
-        addPond,
-        editPond,
-        deletePond,
-        deleteVarietyHistory,
-        getPondName,
-      }}
-    >
-      {children}
-    </StoreContext.Provider>
+    <StoreDataContext.Provider value={dataValue}>
+      <StoreActionsContext.Provider value={actionsValue}>
+        <StoreUIContext.Provider value={uiValue}>
+          {children}
+        </StoreUIContext.Provider>
+      </StoreActionsContext.Provider>
+    </StoreDataContext.Provider>
   );
 };
 
+export const useStoreData = () => {
+  const ctx = useContext(StoreDataContext);
+  if (!ctx) throw new Error("useStoreData must be used within a StoreProvider");
+  return ctx;
+};
+
+export const useStoreActions = () => {
+  const ctx = useContext(StoreActionsContext);
+  if (!ctx) throw new Error("useStoreActions must be used within a StoreProvider");
+  return ctx;
+};
+
+export const useStoreUI = () => {
+  const ctx = useContext(StoreUIContext);
+  if (!ctx) throw new Error("useStoreUI must be used within a StoreProvider");
+  return ctx;
+};
+
 export const useStore = (): StoreContextType => {
-  const context = useContext(StoreContext);
-  if (!context) {
-    throw new Error("useStore must be used within a StoreProvider");
-  }
-  return context;
+  const data = useStoreData();
+  const actions = useStoreActions();
+  const ui = useStoreUI();
+  return useMemo(
+    () => ({
+      ...data,
+      ...actions,
+      ...ui,
+    }),
+    [data, actions, ui],
+  );
 };

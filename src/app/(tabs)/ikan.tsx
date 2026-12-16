@@ -1,10 +1,11 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TextInput,
   ScrollView,
+  FlatList,
   TouchableOpacity,
   RefreshControl,
 } from 'react-native';
@@ -12,23 +13,23 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { useTheme } from '@/hooks/useTheme';
 import { pageHeading, readingColumn, FontNames } from '@/constants/theme';
-import { useStore } from '@/context/StoreContext';
+import type { Fish } from '@/lib/types';
+import { useStoreActions, useStoreData, useStoreUI } from '@/context/StoreContext';
 import { Chip } from '@/components/Chip';
 import { FishCard } from '@/components/FishCard';
 import { EmptyState } from '@/components/EmptyState';
 
+function FishSeparator() {
+  return <View style={styles.separator} />;
+}
+
 export default function IkanScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const {
-    state,
-    searchQuery,
-    setSearchQuery,
-    pondFilter,
-    setPondFilter,
-    openSheet,
-    refresh,
-  } = useStore();
+  const { state } = useStoreData();
+  const { searchQuery, pondFilter } = useStoreUI();
+  const { setSearchQuery, setPondFilter, openSheet, refresh } = useStoreActions();
+  const deferredSearch = useDeferredValue(searchQuery);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const onRefresh = useCallback(async () => {
@@ -37,36 +38,24 @@ export default function IkanScreen() {
     setIsRefreshing(false);
   }, [refresh]);
 
-  const q = searchQuery.toLowerCase().trim();
-  const filteredFish = state.fish.filter((f) => {
-    const matchesPond = pondFilter === 'all' || f.kolamId === pondFilter;
-    const matchesQuery =
-      !q ||
-      `${f.varietas} ${f.asal} ${f.catatan} ${f.grade}`
-        .toLowerCase()
-        .includes(q);
-    return matchesPond && matchesQuery;
-  });
+  const filteredFish = useMemo(() => {
+    const q = deferredSearch.toLowerCase().trim();
+    return state.fish.filter((f) => {
+      const matchesPond = pondFilter === 'all' || f.kolamId === pondFilter;
+      const matchesQuery =
+        !q ||
+        `${f.varietas} ${f.asal} ${f.catatan} ${f.grade}`
+          .toLowerCase()
+          .includes(q);
+      return matchesPond && matchesQuery;
+    });
+  }, [state.fish, pondFilter, deferredSearch]);
 
   const isTotalEmpty = state.fish.length === 0;
-
-  return (
-    <View style={[styles.container, { backgroundColor: theme.bg }]}>
-      <ScrollView
-        contentContainerStyle={[
-          styles.content,
-          { paddingBottom: 110 + Math.max(insets.bottom, 12) },
-        ]}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefreshing}
-            onRefresh={onRefresh}
-            tintColor={theme.accent}
-          />
-        }
-      >
+  const keyExtractor = useCallback((item: Fish) => item.id, []);
+  const renderItem = useCallback(({ item }: { item: Fish }) => <FishCard fish={item} />, []);
+  const listHeader = useMemo(() => (
+    <View>
         <Text style={[styles.title, { color: theme.ink }]}>Data ikan</Text>
         <Text style={[styles.sub, { color: theme.muted }]}>
           Semua ikan yang ada di kolam kamu.
@@ -112,26 +101,47 @@ export default function IkanScreen() {
             />
           ))}
         </ScrollView>
+    </View>
+  ), [theme.ink, theme.muted, theme.surface, theme.line, searchQuery, setSearchQuery, pondFilter, setPondFilter, state.ponds]);
 
-        {/* Fish List / Empty State */}
-        {filteredFish.length > 0 ? (
-          <View style={styles.list}>
-            {filteredFish.map((f) => (
-              <FishCard key={f.id} fish={f} />
-            ))}
-          </View>
-        ) : isTotalEmpty ? (
-          <EmptyState
-            title="Belum ada ikan"
-            description="Tambah kolam dulu, lalu tambah ikan pertama kamu."
+  return (
+    <View style={[styles.container, { backgroundColor: theme.bg }]}>
+      <FlatList
+        data={filteredFish}
+        keyExtractor={keyExtractor}
+        renderItem={renderItem}
+        ItemSeparatorComponent={FishSeparator}
+        ListHeaderComponent={listHeader}
+        ListEmptyComponent={
+          isTotalEmpty ? (
+            <EmptyState
+              title="Belum ada ikan"
+              description="Tambah kolam dulu, lalu tambah ikan pertama kamu."
+            />
+          ) : (
+            <EmptyState
+              title="Tidak ada ikan yang cocok"
+              description="Tambah ikan baru atau ubah filter."
+            />
+          )
+        }
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: 110 + Math.max(insets.bottom, 12) },
+        ]}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        initialNumToRender={10}
+        maxToRenderPerBatch={10}
+        windowSize={7}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={onRefresh}
+            tintColor={theme.accent}
           />
-        ) : (
-          <EmptyState
-            title="Tidak ada ikan yang cocok"
-            description="Tambah ikan baru atau ubah filter."
-          />
-        )}
-      </ScrollView>
+        }
+      />
 
       {/* FAB Button */}
       <TouchableOpacity
@@ -190,8 +200,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     marginBottom: 12,
   },
-  list: {
-    gap: 4,
+  separator: {
+    height: 4,
   },
   fab: {
     position: 'absolute',
