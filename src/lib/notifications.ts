@@ -2,17 +2,9 @@ import Constants, { ExecutionEnvironment } from 'expo-constants';
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
-import { arrayRemove, arrayUnion, doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { Platform } from 'react-native';
-import { db } from './firebase';
-
-/**
- * Push notification (Week 11 / Sprint 09).
- *
- * Alur: izin → Expo Push Token → disimpan di Firestore `push_tokens/{uid}` →
- * server (notification-server/) mengirim lewat Expo Push Service → app menangani
- * notifikasi (foreground) dan ketukan notifikasi (deep link).
- */
+import { auth } from './firebase';
+import { chatConfigured, chatRequest } from './supabase';
 
 // ──────────────────────────────────────────────
 // State modul
@@ -56,7 +48,7 @@ export function getActiveConversation(): string | null {
  * expo-notifications versi baru memakai shouldShowBanner + shouldShowList
  * (shouldShowAlert sudah deprecated). Aturan:
  * - Jika user sedang membuka percakapan yang SAMA dengan data.conversationId → tanpa banner/suara
- *   (pesan sudah tampil realtime lewat listener Firestore).
+ *   (pesan sudah tampil realtime lewat Supabase Realtime).
  * - Selain itu → tampilkan banner.
  */
 if (Platform.OS !== 'web') {
@@ -206,59 +198,50 @@ export async function registerForPushNotifications(
 }
 
 // ──────────────────────────────────────────────
-// Penyimpanan token di Firestore (push_tokens/{uid})
-// ──────────────────────────────────────────────
-
-/** Menyimpan token ke `push_tokens/{uid}`. Satu user boleh punya beberapa perangkat (arrayUnion). */
-export async function savePushToken(uid: string, token: string): Promise<void> {
+// Registrasi token per perangkat. UID ditentukan dari JWT di database.
+export async function savePushToken(uid: string, token: string): Promise<boolean> {
+  if (!chatConfigured) return false;
   try {
-    await setDoc(
-      doc(db, 'push_tokens', uid),
-      {
-        tokens: arrayUnion(token),
-        updatedAt: serverTimestamp(),
-        platform: Platform.OS,
-      },
-      { merge: true },
-    );
+    await chatRequest(uid, 'device', { p_token: token });
+    if (auth.currentUser?.uid !== uid) return false;
     currentPushToken = token;
-  } catch (err: any) {
-    console.warn('[notifications] Gagal menyimpan token push:', err?.message || err);
+    return true;
+  } catch {
+    console.warn('[notifications] Gagal mendaftarkan perangkat di Supabase.');
+    return false;
   }
 }
 
-/** Menghapus satu token dari `push_tokens/{uid}` (arrayRemove). */
-export async function removePushToken(uid: string, token: string): Promise<void> {
-  try {
-    await setDoc(doc(db, 'push_tokens', uid), { tokens: arrayRemove(token) }, { merge: true });
-    if (currentPushToken === token) currentPushToken = null;
-  } catch (err: any) {
-    console.warn('[notifications] Gagal menghapus token push:', err?.message || err);
-  }
+async function removePushToken(uid: string, token: string) {
+  await chatRequest(uid, 'device', { p_token: token, p_remove: true });
 }
 
 /**
  * Dipanggil AuthContext.logout SEBELUM signOut. Tidak pernah melempar error dan dibatasi waktu
- * (Firestore menahan penulisan saat offline), sehingga logout tidak pernah terhalang.
+ * (misalnya saat offline), sehingga logout tidak pernah terhalang.
  */
 export async function removeActivePushTokenSafely(uid: string | null | undefined): Promise<void> {
   const token = currentPushToken;
   if (!uid || !token) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
       removePushToken(uid, token),
-      new Promise<void>((resolve) => setTimeout(resolve, REMOVE_TOKEN_TIMEOUT_MS)),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, REMOVE_TOKEN_TIMEOUT_MS);
+      }),
     ]);
   } catch {
     // diabaikan: logout harus tetap berjalan
   } finally {
-    currentPushToken = null;
+    if (timer) clearTimeout(timer);
+    if (currentPushToken === token) currentPushToken = null;
   }
 }
 
 /**
  * Dipanggil saat token perangkat berubah (addPushTokenListener): ambil Expo Push Token baru,
- * simpan, lalu hapus token lama dari Firestore.
+ * simpan, lalu hapus token lama dari Supabase.
  */
 export async function refreshPushToken(uid: string): Promise<void> {
   if (isExpoGo) return;
@@ -267,9 +250,8 @@ export async function refreshPushToken(uid: string): Promise<void> {
   const oldToken = currentPushToken;
   const newToken = await fetchExpoPushToken();
   if (!newToken || newToken === oldToken) return;
-  await savePushToken(uid, newToken);
+  if (!(await savePushToken(uid, newToken))) return;
   if (oldToken) await removePushToken(uid, oldToken);
-  currentPushToken = newToken;
 }
 
 // ──────────────────────────────────────────────
@@ -280,8 +262,7 @@ export type NotificationTarget =
   | { screen: 'chat'; conversationId: string }
   | { screen: 'marketplace' };
 
-/** Hanya karakter aman untuk ID dokumen Firestore (UID + productId memakai huruf/angka/_/-). */
-const SAFE_ID = /^[A-Za-z0-9_\-.]{1,300}$/;
+const SAFE_ID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 
 /**
  * Memvalidasi `data` notifikasi. Payload tidak valid → null (diabaikan tanpa crash).

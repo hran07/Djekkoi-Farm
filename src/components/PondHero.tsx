@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, AccessibilityInfo } from 'react-native';
-import Svg, { G, Path, Ellipse, Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
+import Svg, { G, Rect, Path, Ellipse, Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -191,22 +191,10 @@ export const PondHero: React.FC<PondHeroProps> = ({
       {/* Background layer: air + cahaya + riak */}
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
         <Svg width="100%" height="100%" viewBox="0 0 360 232" preserveAspectRatio="xMidYMid slice">
-          {/* Cahaya air samar (caustics) */}
-          <G opacity={0.05}>
-            <Path d="M50 0L75 232" stroke="#7ecfee" strokeWidth={22} />
-            <Path d="M160 0L185 232" stroke="#7ecfee" strokeWidth={14} />
-            <Path d="M280 0L305 232" stroke="#7ecfee" strokeWidth={18} />
-          </G>
-          {/* Riak air */}
-          <G fill="none" stroke="#3b8796" strokeWidth={0.9} opacity={0.3}>
-            <Ellipse cx={295} cy={55} rx={48} ry={11} />
-            <Ellipse cx={295} cy={55} rx={28} ry={6} />
-            <Ellipse cx={295} cy={55} rx={12} ry={3} />
-            <Ellipse cx={58} cy={192} rx={40} ry={9} />
-            <Ellipse cx={58} cy={192} rx={22} ry={5} />
-            <Ellipse cx={58} cy={192} rx={9} ry={2.5} />
-            <Ellipse cx={170} cy={215} rx={32} ry={7} />
-            <Ellipse cx={170} cy={215} rx={16} ry={3.5} />
+          <G fill="none" stroke="#83DAC8" opacity={0.28}>
+            {[25, 38, 68, 71, 109, 148, 152, 197].map(radius => (
+              <Circle key={radius} cx={283} cy={70} r={radius} />
+            ))}
           </G>
           {/* Partikel gelembung air kecil */}
           <G fill="#7ecfee" opacity={0.12}>
@@ -221,9 +209,9 @@ export const PondHero: React.FC<PondHeroProps> = ({
         {/* Koi 1 — Kohaku (putih-merah) */}
         <SwimmingKoi
           duration={46}
-          initialOffset={0}
+          initialOffset={18}
           y={55}
-          staticX={60}
+          staticX={175}
           bodyColor="#f0ebe0"
           spotColor="#e0432a"
           finColor="#e0432a"
@@ -278,13 +266,24 @@ export const PondHero: React.FC<PondHeroProps> = ({
         />
       </View>
 
-      {/* Foreground Content */}
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <Svg width="100%" height="100%">
+          <Defs>
+            <LinearGradient id="waterShade" x1="0%" y1="0%" x2="100%" y2="0%">
+              <Stop offset="0%" stopColor="#083E49" />
+              <Stop offset="39%" stopColor="#083E49" stopOpacity={0.91} />
+              <Stop offset="77%" stopColor="#083E49" stopOpacity={0} />
+            </LinearGradient>
+          </Defs>
+          <Rect width="100%" height="100%" fill="url(#waterShade)" />
+        </Svg>
+      </View>
       <View style={styles.overlay}>
         <View>
-          <Text style={styles.label}>🐟 Total ikan</Text>
+          <Text style={styles.label}>Total ikan</Text>
           <Text style={styles.bigNumber}>{totalFish}</Text>
           <Text style={styles.subLabel}>
-            {totalVarieties} jenis di {totalPonds} kolam
+            {totalVarieties} varietas di {totalPonds} kolam
           </Text>
         </View>
 
@@ -301,11 +300,11 @@ export const PondHero: React.FC<PondHeroProps> = ({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 26,
+    borderRadius: 18,
     overflow: 'hidden',
-    backgroundColor: '#0b2f3b',
+    backgroundColor: '#083E49',
     minHeight: 232,
-    marginBottom: 14,
+    marginBottom: 20,
     position: 'relative',
   },
   koiContainer: {
@@ -315,7 +314,7 @@ const styles = StyleSheet.create({
   },
   overlay: {
     position: 'relative',
-    padding: 22,
+    padding: 20,
     justifyContent: 'space-between',
     minHeight: 232,
     zIndex: 2,
@@ -333,9 +332,6 @@ const styles = StyleSheet.create({
     color: '#eaf6f6',
     lineHeight: 70,
     letterSpacing: -2,
-    textShadowColor: 'rgba(0,0,0,0.5)',
-    textShadowOffset: { width: 0, height: 2 },
-    textShadowRadius: 8,
   },
   subLabel: {
     fontFamily: FontNames.sansMedium,
@@ -354,7 +350,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#eaf6f6',
     opacity: 0.7,
-    textTransform: 'uppercase',
     letterSpacing: 0.6,
   },
   footValue: {
@@ -363,8 +358,5 @@ const styles = StyleSheet.create({
     color: '#eaf6f6',
     lineHeight: 26,
     marginTop: 2,
-    textShadowColor: 'rgba(0,0,0,0.4)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 4,
   },
 });

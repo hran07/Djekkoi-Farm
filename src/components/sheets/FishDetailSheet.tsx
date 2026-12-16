@@ -2,12 +2,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { View, Text, StyleSheet, Image, Alert, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { useRouter } from 'expo-router';
 import Svg, { Path, Circle } from 'react-native-svg';
-import MapView, { Marker } from 'react-native-maps';
+import MapView, { Marker, hasNativeMap } from '@/components/PondMap';
 import { useTheme } from '@/hooks/useTheme';
 import { FontNames } from '@/constants/theme';
 import { Fish, MarketplaceProduct } from '@/lib/types';
 import { fdate, rp } from '@/lib/format';
-import { getConversationId } from '@/lib/chat';
 import { formatDistance, getCurrentCoords, haversineMeters, openDirectionsInMaps } from '@/lib/location';
 import { useGeofence } from '@/hooks/useGeofence';
 import { Badge, BadgeType } from '../Badge';
@@ -78,7 +77,7 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
 }) => {
   const theme = useTheme();
   const router = useRouter();
-  const { user, profile } = useAuth();
+  const { user } = useAuth();
   const { state, getPondName, openSheet, toggleDisplay, closeSheet, showToast } =
     useStore();
 
@@ -101,7 +100,9 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
       const timer = setTimeout(() => {
         setFish(initialFish);
       }, 0);
-      return () => clearTimeout(timer);
+      return () => {
+        clearTimeout(timer);
+      };
     }
   }, [initialFish]);
 
@@ -299,7 +300,6 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
   const [buyerDistance, setBuyerDistance] = useState<number | null>(null);
   const [isCalculatingDistance, setIsCalculatingDistance] = useState(false);
   const [isMonitoringGeofence, setIsMonitoringGeofence] = useState(false);
-  const miniMapError = false;
 
   const { status: geofenceStatus, distance: geofenceDist } = useGeofence({
     center: storeCenter,
@@ -350,24 +350,21 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
 
   const handleChatSeller = useCallback(() => {
     if (!user || !mktProduct || isOwner || !sellerId) return;
-    const conversationId = getConversationId(user.uid, sellerId);
     const sName = mktProduct.sellerName || 'Peternak';
-    const myName = profile?.name || user.displayName || 'Pembeli';
 
     closeSheet();
 
     router.push({
       pathname: '/chat/[conversationId]',
       params: {
-        conversationId,
+        conversationId: 'new',
         sellerId,
         sellerName: sName,
-        currentUserName: myName,
         productId: mktProduct.id,
         productName: mktProduct.varietas,
       },
     });
-  }, [user, profile, mktProduct, isOwner, sellerId, closeSheet, router]);
+  }, [user, mktProduct, isOwner, sellerId, closeSheet, router]);
 
   const getConditionBadgeType = (kondisi: string): BadgeType => {
     if (kondisi === 'Sehat') return 'ok';
@@ -515,7 +512,7 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
 
           {/* Mini MapView */}
           <View style={[styles.miniMapWrap, { borderColor: theme.line, backgroundColor: theme.surface2 }]}>
-            {!miniMapError ? (
+            {hasNativeMap ? (
               <MapView
                 style={styles.miniMap}
                 initialRegion={{
@@ -545,7 +542,7 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
             ) : (
               <View style={styles.miniMapFallback}>
                 <Text style={[styles.miniFallbackText, { color: theme.muted }]}>
-                  Peta mini tidak dapat dimuat. Anda dapat membuka rute langsung di Google Maps.
+                  Buka Google Maps untuk melihat rute ke toko.
                 </Text>
               </View>
             )}
@@ -568,13 +565,13 @@ export const FishDetailSheet: React.FC<FishDetailSheetProps> = ({
             <View
               style={[
                 styles.geofenceStatusWrap,
-                { backgroundColor: geofenceStatus === 'inside' ? '#10b98115' : '#f59e0b15' },
+                { backgroundColor: geofenceStatus === 'inside' ? theme.okSoft : theme.goldSoft },
               ]}
             >
               <Text
                 style={[
                   styles.geofenceStatusText,
-                  { color: geofenceStatus === 'inside' ? '#10b981' : '#f59e0b' },
+                  { color: geofenceStatus === 'inside' ? theme.ok : theme.gold },
                 ]}
               >
                 {geofenceStatus === 'inside'
@@ -765,7 +762,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: 14,
-    paddingVertical: 9,
+    paddingVertical: 12,
     gap: 14,
   },
   dt: {
@@ -793,8 +790,8 @@ const styles = StyleSheet.create({
   },
   storeCard: {
     borderWidth: 1,
-    borderRadius: 14,
-    padding: 12,
+    borderRadius: 16,
+    padding: 16,
     marginBottom: 14,
     gap: 10,
   },
@@ -805,7 +802,7 @@ const styles = StyleSheet.create({
   },
   storeTitle: {
     fontFamily: FontNames.sansBold,
-    fontSize: 14,
+    fontSize: 16,
   },
   storeAddress: {
     fontFamily: FontNames.sansRegular,

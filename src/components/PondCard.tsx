@@ -63,8 +63,8 @@ export const PondCard: React.FC<PondCardProps> = ({ pond, onPress }) => {
 const styles = StyleSheet.create({
   card: {
     borderWidth: 1,
-    borderRadius: 20,
-    padding: 16,
+    borderRadius: 16,
+    padding: 18,
     marginVertical: 5,
   },
   headerRow: {
@@ -78,7 +78,7 @@ const styles = StyleSheet.create({
   },
   name: {
     fontFamily: FontNames.sansBold,
-    fontSize: 21,
+    fontSize: 19,
     lineHeight: 25,
   },
   lokasi: {
@@ -103,7 +103,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 6,
-    marginTop: 4,
+    marginTop: 10,
   },
   badgeMargin: {
     marginBottom: 2,

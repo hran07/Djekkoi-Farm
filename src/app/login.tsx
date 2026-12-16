@@ -16,7 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { useTheme } from '@/hooks/useTheme';
 import { FontNames } from '@/constants/theme';
-import { Logo } from '@/components/Logo';
+import { PondCover } from '@/components/PondCover';
 import { Button } from '@/components/Button';
 import { Field } from '@/components/Field';
 import { useAuth, getAuthErrorMessage } from '@/context/AuthContext';
@@ -73,13 +73,7 @@ export default function LoginScreen() {
         <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
           <View>
         {/* Brand Header */}
-        <View style={styles.brandHeader}>
-          <Logo size={62} />
-          <Text style={[styles.brandTitle, { color: theme.ink }]}>Djekkoi Farm</Text>
-          <Text style={[styles.brandSubtitle, { color: theme.muted }]}>
-            Masuk untuk mengelola kolam & koleksi ikan Anda
-          </Text>
-        </View>
+        <PondCover title="Djekkoi Farm" subtitle="Kelola kolam, stok koi, dan penjualan Anda." />
 
         {/* Card Form */}
         <View
@@ -91,7 +85,7 @@ export default function LoginScreen() {
             },
           ]}
         >
-          <Text style={[styles.cardTitle, { color: theme.ink }]}>Masuk ke Akun</Text>
+          <Text style={[styles.cardTitle, { color: theme.ink }]}>Masuk ke akun</Text>
 
           {/* Error Banner */}
           {Boolean(errorMessage) && (
@@ -108,7 +102,7 @@ export default function LoginScreen() {
             <View
               style={[
                 styles.inputWrapper,
-                { backgroundColor: theme.bg, borderColor: theme.line },
+                { backgroundColor: theme.surface, borderColor: theme.muted },
               ]}
             >
               <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={theme.muted} strokeWidth={2}>
@@ -135,11 +129,11 @@ export default function LoginScreen() {
           </Field>
 
           {/* Password Field */}
-          <Field label="Kata Sandi" required>
+          <Field label="Kata sandi" required>
             <View
               style={[
                 styles.inputWrapper,
-                { backgroundColor: theme.bg, borderColor: theme.line },
+                { backgroundColor: theme.surface, borderColor: theme.muted },
               ]}
             >
               <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={theme.muted} strokeWidth={2}>
@@ -207,7 +201,7 @@ export default function LoginScreen() {
             </Text>
             <TouchableOpacity onPress={() => router.push('/register')}>
               <Text style={[styles.linkText, { color: theme.accent }]}>
-                Daftar Sekarang
+                Daftar sekarang
               </Text>
             </TouchableOpacity>
           </View>
@@ -225,40 +219,22 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
+    width: '100%',
+    maxWidth: 536,
+    alignSelf: 'center',
     paddingHorizontal: 20,
     justifyContent: 'center',
   },
-  brandHeader: {
-    alignItems: 'center',
-    marginBottom: 26,
-    gap: 8,
-  },
-  brandTitle: {
-    fontFamily: FontNames.sansBold,
-    fontSize: 28,
-    marginTop: 6,
-    letterSpacing: 0.5,
-  },
-  brandSubtitle: {
-    fontFamily: FontNames.sansMedium,
-    fontSize: 13.5,
-    textAlign: 'center',
-    maxWidth: 290,
-    lineHeight: 19,
-  },
   card: {
-    borderRadius: 22,
+    borderBottomLeftRadius: 22,
+    borderBottomRightRadius: 22,
     borderWidth: 1,
-    padding: 22,
-    elevation: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.08,
-    shadowRadius: 10,
+    borderTopWidth: 0,
+    padding: 20,
   },
   cardTitle: {
     fontFamily: FontNames.sansBold,
-    fontSize: 18,
+    fontSize: 21,
     marginBottom: 16,
   },
   errorBanner: {
@@ -282,7 +258,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 12,
     paddingHorizontal: 12,
-    height: 48,
+    height: 52,
     gap: 10,
   },
   input: {
@@ -299,6 +275,7 @@ const styles = StyleSheet.create({
     height: 48,
   },
   footerRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',

@@ -60,7 +60,9 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         }
       });
     }, 80);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+    };
   }, [visible, keyboardHeight, windowHeight]);
 
   return (
@@ -148,6 +150,8 @@ const styles = StyleSheet.create({
   },
   sheet: {
     width: '100%',
+    maxWidth: 620,
+    alignSelf: 'center',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     overflow: 'hidden',
@@ -156,20 +160,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 18,
+    paddingHorizontal: 20,
     paddingTop: 16,
     paddingBottom: 10,
   },
   title: {
-    fontFamily: FontNames.sansBold,
+    fontFamily: FontNames.serifExtraBold,
     fontSize: 22,
     flex: 1,
     marginRight: 10,
   },
   closeBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     borderWidth: 1,
     justifyContent: 'center',
     alignItems: 'center',
@@ -185,8 +189,8 @@ const styles = StyleSheet.create({
     flexBasis: 'auto',
   },
   bodyContent: {
-    paddingHorizontal: 18,
-    paddingTop: 4,
+    paddingHorizontal: 20,
+    paddingTop: 12,
     paddingBottom: 40,
   },
 });

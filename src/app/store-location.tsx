@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -13,10 +13,10 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Svg, { Path, Circle } from 'react-native-svg';
-import MapView, { Marker } from 'react-native-maps';
+import MapView, { Marker, hasNativeMap } from '@/components/PondMap';
 
 import { Button } from '@/components/Button';
-import { FontNames } from '@/constants/theme';
+import { readingColumn, FontNames } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useStore } from '@/context/StoreContext';
 import { useTheme } from '@/hooks/useTheme';
@@ -53,27 +53,35 @@ export default function StoreLocationScreen() {
   const [isGeocoding, setIsGeocoding] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
-  const mapError = false;
 
   // Debounce ref for reverse geocoding
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Handle reverse geocoding with debounce
+  useEffect(() => () => {
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    debounceTimerRef.current = null;
+  }, []);
+
+  // Ignore results for a pin that has already moved.
   const triggerReverseGeocode = useCallback((lat: number, lng: number) => {
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
     }
     setIsGeocoding(true);
-    debounceTimerRef.current = setTimeout(async () => {
+    const timer = setTimeout(async () => {
       try {
         const addr = await reverseGeocode(lat, lng);
-        setAddress(addr);
+        if (debounceTimerRef.current === timer) setAddress(addr);
       } catch (err) {
         console.warn('Gagal reverse geocode marker:', err);
       } finally {
-        setIsGeocoding(false);
+        if (debounceTimerRef.current === timer) {
+          debounceTimerRef.current = null;
+          setIsGeocoding(false);
+        }
       }
     }, 600);
+    debounceTimerRef.current = timer;
   }, []);
 
   // Animasi kamera peta ke koordinat
@@ -205,17 +213,17 @@ export default function StoreLocationScreen() {
   const renderAccuracyBadge = () => {
     if (accuracy === null) return null;
     let label = 'Baik';
-    let color = '#10b981';
-    let bg = '#10b98120';
+    let color = theme.ok;
+    let bg = theme.okSoft;
 
     if (accuracy > 100) {
       label = 'Rendah';
-      color = '#ef4444';
-      bg = '#ef444420';
+      color = theme.bad;
+      bg = theme.badSoft;
     } else if (accuracy > 20) {
       label = 'Cukup';
-      color = '#f59e0b';
-      bg = '#f59e0b20';
+      color = theme.gold;
+      bg = theme.goldSoft;
     }
 
     return (
@@ -273,7 +281,7 @@ export default function StoreLocationScreen() {
       >
         {/* ── Form Nama & Pencarian ── */}
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-          <Text style={[styles.fieldLabel, { color: theme.muted }]}>NAMA TOKO / KOLAM</Text>
+          <Text style={[styles.fieldLabel, { color: theme.ink }]}>Nama toko atau kolam</Text>
           <TextInput
             style={[styles.input, { backgroundColor: theme.surface2, color: theme.ink, borderColor: theme.line }]}
             value={storeName}
@@ -282,7 +290,7 @@ export default function StoreLocationScreen() {
             placeholderTextColor={theme.muted}
           />
 
-          <Text style={[styles.fieldLabel, { color: theme.muted, marginTop: 12 }]}>CARI ALAMAT ATAU KOTA</Text>
+          <Text style={[styles.fieldLabel, { color: theme.ink, marginTop: 12 }]}>Cari alamat atau kota</Text>
           <View style={styles.searchRow}>
             <TextInput
               style={[
@@ -305,9 +313,9 @@ export default function StoreLocationScreen() {
               accessibilityLabel="Cari Alamat"
             >
               {isSearching ? (
-                <ActivityIndicator size="small" color="#fff" />
+                <ActivityIndicator size="small" color={theme.onAccent} />
               ) : (
-                <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={2}>
+                <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={theme.onAccent} strokeWidth={2}>
                   <Circle cx={11} cy={11} r={8} />
                   <Path d="M21 21l-4.35-4.35" />
                 </Svg>
@@ -341,9 +349,11 @@ export default function StoreLocationScreen() {
                 {'  '}
                 Longitude: <Text style={{ fontFamily: FontNames.sansSemiBold }}>{coords.lng.toFixed(6)}</Text>
               </Text>
-              <Text style={[styles.dragTip, { color: theme.muted }]}>
-                *Tip: Anda bisa menggeser marker pin pada peta di bawah ini untuk posisi yang lebih presisi.
-              </Text>
+              {hasNativeMap && (
+                <Text style={[styles.dragTip, { color: theme.muted }]}>
+                  Geser pin di peta untuk menyesuaikan lokasi.
+                </Text>
+              )}
             </View>
           ) : (
             <Text style={[styles.noCoordsText, { color: theme.muted }]}>
@@ -354,7 +364,7 @@ export default function StoreLocationScreen() {
 
         {/* ── Area Peta (MapView) atau Fallback ── */}
         <View style={[styles.mapContainer, { borderColor: theme.line, backgroundColor: theme.surface }]}>
-          {!mapError ? (
+          {hasNativeMap ? (
             <>
               <MapView
                 ref={mapRef}
@@ -396,16 +406,16 @@ export default function StoreLocationScreen() {
                 <Path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z" />
                 <Circle cx={12} cy={10} r={3} />
               </Svg>
-              <Text style={[styles.fallbackTitle, { color: theme.ink }]}>Peta tidak dapat dimuat</Text>
+              <Text style={[styles.fallbackTitle, { color: theme.ink }]}>Lokasi di Google Maps</Text>
               <Text style={[styles.fallbackSubtitle, { color: theme.muted }]}>
-                Gunakan koordinat manual atau buka langsung di aplikasi Google Maps.
+                Cari alamat atau gunakan GPS untuk menentukan lokasi toko.
               </Text>
               {coords && (
                 <TouchableOpacity
                   style={[styles.openMapsBtn, { backgroundColor: theme.accent }]}
                   onPress={() => openDirectionsInMaps(coords.lat, coords.lng)}
                 >
-                  <Text style={styles.openMapsText}>Buka di Google Maps</Text>
+                  <Text style={[styles.openMapsText, { color: theme.onAccent }]}>Buka di Google Maps</Text>
                 </TouchableOpacity>
               )}
             </View>
@@ -415,7 +425,7 @@ export default function StoreLocationScreen() {
         {/* ── Alamat Terdeteksi ── */}
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
           <View style={styles.addressHeader}>
-            <Text style={[styles.fieldLabel, { color: theme.muted }]}>ALAMAT LENGKAP TOKO</Text>
+            <Text style={[styles.fieldLabel, { color: theme.ink }]}>Alamat lengkap toko</Text>
             {isGeocoding && <ActivityIndicator size="small" color={theme.accent} />}
           </View>
           <TextInput
@@ -461,14 +471,14 @@ export default function StoreLocationScreen() {
 
           {profile?.store && (
             <TouchableOpacity
-              style={[styles.deleteBtn, { borderColor: '#ef4444' }]}
+              style={[styles.deleteBtn, { borderColor: theme.bad }]}
               onPress={handleDelete}
               disabled={isSaving || isDeleting}
             >
               {isDeleting ? (
-                <ActivityIndicator size="small" color="#ef4444" />
+                <ActivityIndicator size="small" color={theme.bad} />
               ) : (
-                <Text style={styles.deleteBtnText}>Hapus Lokasi Toko</Text>
+                <Text style={[styles.deleteBtnText, { color: theme.bad }]}>Hapus Lokasi Toko</Text>
               )}
             </TouchableOpacity>
           )}
@@ -483,6 +493,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   header: {
+    ...readingColumn,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
@@ -497,8 +508,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   headerTitle: {
-    fontFamily: FontNames.sansBold,
-    fontSize: 18,
+    fontFamily: FontNames.serifExtraBold,
+    fontSize: 21,
+    lineHeight: 29,
   },
   headerSubtitle: {
     fontFamily: FontNames.sansRegular,
@@ -506,6 +518,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   scrollContent: {
+    ...readingColumn,
     padding: 16,
     gap: 14,
   },
@@ -515,10 +528,9 @@ const styles = StyleSheet.create({
     padding: 14,
   },
   fieldLabel: {
-    fontFamily: FontNames.sansBold,
-    fontSize: 11,
-    letterSpacing: 0.5,
-    marginBottom: 6,
+    fontFamily: FontNames.sansSemiBold,
+    fontSize: 13,
+    marginBottom: 7,
   },
   input: {
     borderRadius: 10,
@@ -633,7 +645,6 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   openMapsText: {
-    color: '#fff',
     fontFamily: FontNames.sansSemiBold,
     fontSize: 13,
   },
@@ -668,7 +679,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   deleteBtnText: {
-    color: '#ef4444',
     fontFamily: FontNames.sansSemiBold,
     fontSize: 14,
   },

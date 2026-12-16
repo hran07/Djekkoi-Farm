@@ -11,7 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Svg, { Path } from 'react-native-svg';
 import { useTheme } from '@/hooks/useTheme';
-import { FontNames } from '@/constants/theme';
+import { readingColumn, FontNames } from '@/constants/theme';
 import { useStore } from '@/context/StoreContext';
 import { Chip } from '@/components/Chip';
 import { HistoryItem } from '@/components/HistoryItem';
@@ -159,7 +159,7 @@ export default function RiwayatScreen() {
         {groupedEntries.length > 0 ? (
           groupedEntries.map((group) => (
             <View key={group.dateStr} style={styles.groupContainer}>
-              <Text style={[styles.dayTitle, { color: theme.muted }]}>
+              <Text style={[styles.dayTitle, { color: theme.ink }]}>
                 {group.dateStr}
               </Text>
               {group.items.map((item) => (
@@ -186,6 +186,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   header: {
+    ...readingColumn,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
@@ -194,9 +195,9 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   backBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     borderWidth: 1,
     justifyContent: 'center',
     alignItems: 'center',
@@ -205,8 +206,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   headerTitle: {
-    fontFamily: FontNames.sansBold,
-    fontSize: 18,
+    fontFamily: FontNames.serifExtraBold,
+    fontSize: 21,
+    lineHeight: 29,
   },
   headerSubtitle: {
     fontFamily: FontNames.sansMedium,
@@ -214,6 +216,7 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   content: {
+    ...readingColumn,
     paddingHorizontal: 16,
     paddingTop: 14,
   },
@@ -229,8 +232,8 @@ const styles = StyleSheet.create({
   },
   dayTitle: {
     fontFamily: FontNames.sansBold,
-    fontSize: 13.5,
-    marginTop: 10,
-    marginBottom: 6,
+    fontSize: 16,
+    marginTop: 14,
+    marginBottom: 8,
   },
 });

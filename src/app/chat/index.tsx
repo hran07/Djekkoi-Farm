@@ -1,11 +1,11 @@
 import { Button } from "@/components/Button";
-import { FontNames } from "@/constants/theme";
+import { readingColumn, FontNames } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/hooks/useTheme";
 import { subscribeConversations } from "@/lib/chat";
 import { Conversation } from "@/lib/types";
 import { useRouter } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
     ActivityIndicator,
     FlatList,
@@ -72,20 +72,6 @@ export default function ChatInboxScreen() {
       unsubscribe();
     };
   }, [user]);
-
-  // Kelompokkan percakapan per lawan bicara dan tampilkan hanya yang terbaru
-  const groupedConversations = useMemo(() => {
-    const seenPartners = new Set<string>();
-    const result: Conversation[] = [];
-    for (const conv of conversations) {
-      const otherUid =
-        conv.participants.find((uid) => uid !== user?.uid) || conv.id;
-      if (seenPartners.has(otherUid)) continue;
-      seenPartners.add(otherUid);
-      result.push(conv);
-    }
-    return result;
-  }, [conversations, user?.uid]);
 
   const handleOpenConversation = (item: Conversation) => {
     router.push({
@@ -221,13 +207,13 @@ export default function ChatInboxScreen() {
             Memuat percakapan...
           </Text>
         </View>
-      ) : errorMsg && groupedConversations.length === 0 ? (
+      ) : errorMsg && conversations.length === 0 ? (
         <View style={styles.centerBox}>
           <Text style={[styles.errorText, { color: theme.red }]}>
             {errorMsg}
           </Text>
         </View>
-      ) : groupedConversations.length === 0 ? (
+      ) : conversations.length === 0 ? (
         <View style={styles.centerBox}>
           <View
             style={[
@@ -265,7 +251,7 @@ export default function ChatInboxScreen() {
         </View>
       ) : (
         <FlatList
-          data={groupedConversations}
+          data={conversations}
           keyExtractor={(item) => item.id}
           renderItem={renderItem}
           contentContainerStyle={styles.listContent}
@@ -280,6 +266,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   header: {
+    ...readingColumn,
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 16,
@@ -288,19 +275,20 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   backBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     borderWidth: 1,
-    justifyContent: "center",
-    alignItems: "center",
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   headerTitleBox: {
     flex: 1,
   },
   headerTitle: {
-    fontFamily: FontNames.sansBold,
-    fontSize: 17,
+    fontFamily: FontNames.serifExtraBold,
+    fontSize: 21,
+    lineHeight: 29,
   },
   headerSubtitle: {
     fontFamily: FontNames.sansMedium,
@@ -308,15 +296,16 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   listContent: {
-    padding: 16,
-    gap: 10,
+    ...readingColumn,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
   },
   itemCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    padding: 14,
-    borderRadius: 16,
-    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 17,
+    paddingHorizontal: 12,
+    borderBottomWidth: 1,
     gap: 12,
   },
   avatarCircle: {

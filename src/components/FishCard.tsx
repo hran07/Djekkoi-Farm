@@ -71,7 +71,7 @@ export const FishCard: React.FC<FishCardProps> = ({ fish, onPress }) => {
           {fish.jumlah} ekor di {getPondName(fish.kolamId)}
         </Text>
 
-        <Text style={[styles.price, { color: theme.red }]}>
+        <Text style={[styles.price, { color: theme.accent }]}>
           {rp(fish.hargaJual)}
         </Text>
       </View>
@@ -85,7 +85,7 @@ const styles = StyleSheet.create({
     gap: 12,
     borderWidth: 1,
     borderRadius: 16,
-    padding: 10,
+    padding: 12,
     alignItems: 'stretch',
     marginVertical: 5,
   },
@@ -105,12 +105,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   topRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: 8,
   },
   badgeRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -118,8 +120,10 @@ const styles = StyleSheet.create({
   varietas: {
     fontFamily: FontNames.sansBold,
     fontSize: 18,
-    lineHeight: 22,
-    flex: 1,
+    lineHeight: 24,
+    minWidth: 80,
+    flexGrow: 1,
+    flexShrink: 1,
   },
   meta: {
     fontFamily: FontNames.sansMedium,
@@ -128,7 +132,7 @@ const styles = StyleSheet.create({
   },
   price: {
     fontFamily: FontNames.sansBold,
-    fontSize: 14.5,
+    fontSize: 16,
     marginTop: 4,
   },
 });

@@ -16,7 +16,7 @@ export const Field: React.FC<FieldProps> = ({ label, required = false, error, st
 
   return (
     <View style={[styles.container, style]}>
-      <Text style={[styles.label, { color: theme.muted }]}>
+      <Text style={[styles.label, { color: theme.ink }]}>
         {label}
         {required && <Text style={{ color: theme.red }}> *</Text>}
       </Text>
@@ -28,12 +28,12 @@ export const Field: React.FC<FieldProps> = ({ label, required = false, error, st
 
 const styles = StyleSheet.create({
   container: {
-    marginBottom: 12,
+    marginBottom: 16,
   },
   label: {
     fontFamily: FontNames.sansSemiBold,
     fontSize: 13,
-    marginBottom: 4,
+    marginBottom: 7,
   },
   error: {
     fontFamily: FontNames.sansMedium,

@@ -195,7 +195,7 @@ export const EditFishSheet: React.FC<EditFishSheetProps> = ({ fish }) => {
           ]}
         >
           {display && (
-            <Svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth={3}>
+            <Svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke={theme.onAccent} strokeWidth={3}>
               <Path d="M20 6L9 17l-5-5" />
             </Svg>
           )}
@@ -232,7 +232,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    minHeight: 44,
+    minHeight: 48,
     fontFamily: FontNames.sansMedium,
     fontSize: 14.5,
   },
@@ -255,6 +255,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   chkText: {
+    flexShrink: 1,
     fontFamily: FontNames.sansSemiBold,
     fontSize: 14,
   },

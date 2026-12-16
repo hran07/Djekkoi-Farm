@@ -23,7 +23,7 @@ export const Chip: React.FC<ChipProps> = ({
       style={[
         styles.chip,
         active
-          ? { backgroundColor: theme.ink, borderColor: theme.ink }
+          ? { backgroundColor: theme.accent, borderColor: theme.accent }
           : { backgroundColor: theme.surface, borderColor: theme.line },
       ]}
       onPress={onPress}
@@ -34,7 +34,7 @@ export const Chip: React.FC<ChipProps> = ({
       <Text
         style={[
           styles.text,
-          { color: active ? theme.bg : theme.muted },
+          { color: active ? theme.onAccent : theme.muted },
         ]}
       >
         {label}
@@ -46,16 +46,16 @@ export const Chip: React.FC<ChipProps> = ({
 const styles = StyleSheet.create({
   chip: {
     borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 14,
+    borderRadius: 10,
+    paddingHorizontal: 12,
     paddingVertical: 7,
     marginRight: 8,
-    minHeight: 36,
+    minHeight: 40,
     justifyContent: 'center',
     alignItems: 'center',
   },
   text: {
     fontFamily: FontNames.sansSemiBold,
-    fontSize: 13.5,
+    fontSize: 13,
   },
 });

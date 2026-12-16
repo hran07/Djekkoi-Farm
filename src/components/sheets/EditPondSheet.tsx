@@ -80,7 +80,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    minHeight: 44,
+    minHeight: 48,
     fontFamily: FontNames.sansMedium,
     fontSize: 14.5,
   },

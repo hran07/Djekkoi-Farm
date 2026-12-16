@@ -36,7 +36,7 @@ export const SaleCard: React.FC<SaleCardProps> = ({ fish }) => {
 
       <View style={styles.content}>
         <Text style={[styles.title, { color: theme.ink }]}>{fish.varietas}</Text>
-        <Text style={[styles.price, { color: theme.red }]}>{rp(fish.hargaJual)}</Text>
+        <Text style={[styles.price, { color: theme.accent }]}>{rp(fish.hargaJual)}</Text>
 
         <View style={styles.dl}>
           <View style={styles.row}>
@@ -87,7 +87,7 @@ export const SaleCard: React.FC<SaleCardProps> = ({ fish }) => {
 const styles = StyleSheet.create({
   card: {
     borderWidth: 1,
-    borderRadius: 20,
+    borderRadius: 16,
     overflow: 'hidden',
     marginVertical: 6,
   },
@@ -100,7 +100,7 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   content: {
-    padding: 14,
+    padding: 16,
     gap: 8,
   },
   title: {
@@ -128,6 +128,8 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
   },
   dd: {
+    textAlign: 'right',
+    flexShrink: 1,
     fontFamily: FontNames.sansSemiBold,
     fontSize: 13.5,
   },

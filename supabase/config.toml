@@ -1,0 +1,5 @@
+project_id = "djekkoi-farm"
+
+[functions.chat]
+# Firebase JWT for open, private webhook secret for delivery.
+verify_jwt = false

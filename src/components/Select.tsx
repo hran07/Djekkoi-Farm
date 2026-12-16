@@ -131,7 +131,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    minHeight: 44,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -150,7 +150,10 @@ const styles = StyleSheet.create({
   modalCard: {
     borderRadius: 20,
     borderWidth: 1,
-    maxHeight: 380,
+    maxHeight: 420,
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
     overflow: 'hidden',
   },
   modalHeader: {
@@ -163,7 +166,7 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     fontFamily: FontNames.sansSemiBold,
-    fontSize: 17,
+    fontSize: 19,
   },
   closeText: {
     fontFamily: FontNames.sansBold,

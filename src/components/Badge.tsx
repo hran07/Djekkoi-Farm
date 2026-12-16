@@ -40,13 +40,13 @@ export const Badge: React.FC<BadgeProps> = ({ label, type = 'default', style }) 
 
 const styles = StyleSheet.create({
   badge: {
-    borderRadius: 8,
-    paddingHorizontal: 9,
+    borderRadius: 6,
+    paddingHorizontal: 7,
     paddingVertical: 3,
     alignSelf: 'flex-start',
   },
   text: {
     fontFamily: FontNames.sansBold,
-    fontSize: 12,
+    fontSize: 11.5,
   },
 });

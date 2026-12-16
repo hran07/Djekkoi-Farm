@@ -16,7 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, Circle } from 'react-native-svg';
 import { useTheme } from '@/hooks/useTheme';
 import { useAppTheme } from '@/context/ThemeContext';
-import { FontNames } from '@/constants/theme';
+import { pageHeading, readingColumn, FontNames } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useStore } from '@/context/StoreContext';
 import { useTodos } from '@/hooks/useTodos';
@@ -169,9 +169,9 @@ export default function AccountScreen() {
         </Text>
 
         {/* ── Avatar & Identitas ─── */}
-        <View style={styles.avatarSection}>
-          <View style={[styles.avatarCircle, { backgroundColor: theme.accentSoft }]}>
-            <Text style={[styles.avatarLetter, { color: theme.accent }]}>
+        <View style={[styles.avatarSection, { backgroundColor: theme.accentSoft }]}>
+          <View style={[styles.avatarCircle, { backgroundColor: theme.accent }]}>
+            <Text style={[styles.avatarLetter, { color: theme.onAccent }]}>
               {(profile?.name ?? user?.email ?? 'U').charAt(0).toUpperCase()}
             </Text>
           </View>
@@ -186,7 +186,7 @@ export default function AccountScreen() {
         </View>
 
         {/* ── PROFIL ─── */}
-        <Text style={[styles.sectionLabel, { color: theme.muted }]}>PROFIL</Text>
+        <Text style={[styles.sectionLabel, { color: theme.ink }]}>Profil</Text>
         <SectionCard>
           {/* Edit Username */}
           <View style={styles.row}>
@@ -391,7 +391,7 @@ export default function AccountScreen() {
         </SectionCard>
 
         {/* ── TAMPILAN ─── */}
-        <Text style={[styles.sectionLabel, { color: theme.muted }]}>TAMPILAN</Text>
+        <Text style={[styles.sectionLabel, { color: theme.ink }]}>Tampilan</Text>
         <SectionCard>
           <View style={styles.row}>
             <View style={styles.rowLeft}>
@@ -426,7 +426,7 @@ export default function AccountScreen() {
         </SectionCard>
 
         {/* ── TENTANG ─── */}
-        <Text style={[styles.sectionLabel, { color: theme.muted }]}>TENTANG</Text>
+        <Text style={[styles.sectionLabel, { color: theme.ink }]}>Tentang</Text>
         <SectionCard>
           <View style={styles.row}>
             <View style={styles.rowLeft}>
@@ -527,26 +527,22 @@ export default function AccountScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  content: { paddingHorizontal: 16, paddingTop: 16 },
+  content: { ...readingColumn, paddingHorizontal: 16, paddingTop: 16 },
   pageTitle: {
-    fontFamily: FontNames.sansBold,
-    fontSize: 26,
-    lineHeight: 30,
-    marginTop: 6,
+    ...pageHeading,
     marginBottom: 4,
   },
   pageSub: { fontFamily: FontNames.sansMedium, fontSize: 14, marginBottom: 20 },
-  avatarSection: { flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 24 },
+  avatarSection: { padding: 16, borderRadius: 16, flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 24 },
   avatarCircle: { width: 62, height: 62, borderRadius: 31, alignItems: 'center', justifyContent: 'center' },
   avatarLetter: { fontFamily: FontNames.sansBold, fontSize: 28, lineHeight: 32 },
   profileName: { fontFamily: FontNames.sansBold, fontSize: 18, lineHeight: 22 },
   profileEmail: { fontFamily: FontNames.sansMedium, fontSize: 13, marginTop: 2 },
   sectionLabel: {
-    fontFamily: FontNames.sansSemiBold,
-    fontSize: 11.5,
-    letterSpacing: 0.8,
-    marginBottom: 8,
-    marginTop: 4,
+    fontFamily: FontNames.sansBold,
+    fontSize: 16,
+    marginBottom: 10,
+    marginTop: 6,
   },
   card: { borderRadius: 16, borderWidth: 1, marginBottom: 16, overflow: 'hidden' },
   row: {
@@ -562,7 +558,7 @@ const styles = StyleSheet.create({
   rowSub: { fontFamily: FontNames.sansMedium, fontSize: 12, marginTop: 1 },
   rowValue: { fontFamily: FontNames.sansMedium, fontSize: 14, maxWidth: 180 },
   divider: { height: 1, marginHorizontal: 16 },
-  editPill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 20, maxWidth: 200 },
+  editPill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 20, maxWidth: '52%' },
   editPillText: { fontFamily: FontNames.sansSemiBold, fontSize: 14, flexShrink: 1 },
   modalBody: { gap: 10 },
   modalNameInput: {

@@ -164,11 +164,11 @@ export const PhotoField: React.FC<PhotoFieldProps> = ({
                 <Text style={[styles.modalTitle, { color: theme.ink }]}>Pilih Sumber Foto</Text>
 
                 <TouchableOpacity style={[styles.optionRow, { borderBottomColor: theme.line }]} onPress={handleCamera}>
-                  <Text style={[styles.optionText, { color: theme.ink }]}>📷 Ambil Foto Kamera</Text>
+                  <Text style={[styles.optionText, { color: theme.ink }]}>Ambil foto</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity style={styles.optionRow} onPress={handleGallery}>
-                  <Text style={[styles.optionText, { color: theme.ink }]}>🖼️ Pilih dari Galeri</Text>
+                  <Text style={[styles.optionText, { color: theme.ink }]}>Pilih dari galeri</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity style={[styles.cancelButton, { backgroundColor: theme.surface2 }]} onPress={() => setPickerModalVisible(false)}>

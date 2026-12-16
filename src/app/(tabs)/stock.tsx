@@ -12,7 +12,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { useTheme } from '@/hooks/useTheme';
-import { FontNames } from '@/constants/theme';
+import { pageHeading, readingColumn, FontNames } from '@/constants/theme';
 import { useStore } from '@/context/StoreContext';
 import { FishCard } from '@/components/FishCard';
 import { PondCard } from '@/components/PondCard';
@@ -339,7 +339,7 @@ export default function StockScreen() {
     <View style={[styles.container, { backgroundColor: theme.bg }]}>
       {/* ── Page Header & Sub-navbar ─── */}
       <View style={[styles.pageHeader, { borderBottomColor: theme.line }]}>
-        <Text style={[styles.pageTitle, { color: theme.ink }]}>Stock</Text>
+        <Text style={[styles.pageTitle, { color: theme.ink }]}>Stok</Text>
 
         {/* 3-Tab Pill Navbar */}
         <View style={[styles.tabWrap, { backgroundColor: theme.surface2 }]}>
@@ -353,11 +353,6 @@ export default function StockScreen() {
                   styles.tabBtn,
                   isActive && {
                     backgroundColor: theme.accent,
-                    shadowColor: theme.accent,
-                    shadowOffset: { width: 0, height: 2 },
-                    shadowOpacity: 0.3,
-                    shadowRadius: 6,
-                    elevation: 3,
                   },
                 ]}
                 accessibilityRole="button"
@@ -391,6 +386,7 @@ export default function StockScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   pageHeader: {
+    ...readingColumn,
     paddingHorizontal: 16,
     paddingTop: 16,
     paddingBottom: 12,
@@ -398,13 +394,12 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   pageTitle: {
-    fontFamily: FontNames.sansBold,
-    fontSize: 26,
-    lineHeight: 30,
+    ...pageHeading,
+    marginBottom: 4,
   },
   tabWrap: {
     flexDirection: 'row',
-    borderRadius: 14,
+    borderRadius: 12,
     padding: 4,
   },
   tabBtn: {
@@ -420,12 +415,13 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   scrollContent: {
+    ...readingColumn,
     paddingHorizontal: 16,
     paddingTop: 14,
   },
   sectionTitle: {
     fontFamily: FontNames.sansBold,
-    fontSize: 22,
+    fontSize: 20,
     lineHeight: 28,
     marginBottom: 4,
   },
@@ -450,11 +446,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderRadius: 14,
+    borderRadius: 12,
     paddingHorizontal: 14,
-    height: 46,
+    minHeight: 48,
     gap: 10,
-    marginBottom: 10,
+    marginBottom: 12,
   },
   searchInput: {
     flex: 1,
@@ -469,17 +465,17 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 16,
     zIndex: 25,
-    borderRadius: 16,
-    paddingHorizontal: 20,
-    height: 52,
+    borderRadius: 26,
+    paddingHorizontal: 18,
+    minHeight: 52,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    shadowColor: '#0a1e3c',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.28,
-    shadowRadius: 24,
-    elevation: 8,
+    shadowColor: '#083E49',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.18,
+    shadowRadius: 8,
+    elevation: 4,
   },
   fabPlus: {
     fontSize: 24,

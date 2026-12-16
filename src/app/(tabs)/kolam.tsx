@@ -2,7 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/hooks/useTheme';
-import { FontNames } from '@/constants/theme';
+import { pageHeading, readingColumn, FontNames } from '@/constants/theme';
 import { useStore } from '@/context/StoreContext';
 import { PondCard } from '@/components/PondCard';
 import { FishCard } from '@/components/FishCard';
@@ -170,6 +170,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
+    ...readingColumn,
     paddingHorizontal: 16,
     paddingTop: 16,
   },
@@ -178,10 +179,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   title: {
-    fontFamily: FontNames.sansBold,
-    fontSize: 26,
-    lineHeight: 30,
-    marginTop: 4,
+    ...pageHeading,
     marginBottom: 4,
   },
   sub: {
@@ -205,17 +203,17 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 16,
     zIndex: 25,
-    borderRadius: 16,
-    paddingHorizontal: 20,
-    height: 52,
+    borderRadius: 26,
+    paddingHorizontal: 18,
+    minHeight: 52,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    shadowColor: '#0a1e3c',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.28,
-    shadowRadius: 24,
-    elevation: 8,
+    shadowColor: '#083E49',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.18,
+    shadowRadius: 8,
+    elevation: 4,
   },
   fabPlus: {
     fontSize: 24,

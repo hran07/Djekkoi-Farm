@@ -20,7 +20,7 @@ export const AppHeader: React.FC = () => {
       style={[
         styles.container,
         {
-          backgroundColor: theme.bg,
+          backgroundColor: theme.surface,
           borderBottomColor: theme.line,
           paddingTop: Math.max(insets.top, 12),
         },
@@ -29,14 +29,9 @@ export const AppHeader: React.FC = () => {
       <View style={styles.inner}>
         {/* Brand */}
         <View style={styles.brand}>
-          <View style={[styles.logoWrap, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-            <Logo size={28} />
-          </View>
+          <Logo size={42} />
           <View style={styles.titleBox}>
-            <View style={styles.titleRow}>
-              <Text style={[styles.title, { color: theme.ink }]}>Djekkoi</Text>
-              <Text style={[styles.titleAccent, { color: theme.accent }]}> Farm</Text>
-            </View>
+            <Text style={[styles.title, { color: theme.ink }]}>Djekkoi Farm</Text>
             <Text style={[styles.subtitle, { color: theme.muted }]}>{todayStr}</Text>
           </View>
         </View>
@@ -46,8 +41,8 @@ export const AppHeader: React.FC = () => {
           style={[
             styles.iconBtn,
             {
-              backgroundColor: theme.surface,
-              borderColor: theme.line,
+              backgroundColor: theme.accentSoft,
+              borderColor: theme.accentSoft,
             },
           ]}
           onPress={() => router.push('/chat' as any)}
@@ -60,7 +55,7 @@ export const AppHeader: React.FC = () => {
             height={19}
             viewBox="0 0 24 24"
             fill="none"
-            stroke={theme.ink}
+            stroke={theme.accent}
             strokeWidth={1.8}
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -79,6 +74,9 @@ const styles = StyleSheet.create({
     zIndex: 20,
   },
   inner: {
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
     paddingHorizontal: 16,
     paddingBottom: 12,
     flexDirection: 'row',
@@ -91,31 +89,14 @@ const styles = StyleSheet.create({
     gap: 10,
     flex: 1,
   },
-  logoWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   titleBox: {
+    flex: 1,
     justifyContent: 'center',
-  },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
   },
   title: {
-    fontFamily: FontNames.sansBold,
+    fontFamily: FontNames.serifExtraBold,
     fontSize: 21,
-    lineHeight: 26,
-    letterSpacing: -0.3,
-  },
-  titleAccent: {
-    fontFamily: FontNames.sansBold,
-    fontSize: 21,
-    lineHeight: 26,
+    lineHeight: 29,
     letterSpacing: -0.3,
   },
   subtitle: {
@@ -125,13 +106,11 @@ const styles = StyleSheet.create({
     letterSpacing: 0.1,
   },
   iconBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     borderWidth: 1,
     justifyContent: 'center',
     alignItems: 'center',
   },
 });
-
-

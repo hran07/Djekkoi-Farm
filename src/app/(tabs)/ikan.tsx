@@ -11,7 +11,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { useTheme } from '@/hooks/useTheme';
-import { FontNames } from '@/constants/theme';
+import { pageHeading, readingColumn, FontNames } from '@/constants/theme';
 import { useStore } from '@/context/StoreContext';
 import { Chip } from '@/components/Chip';
 import { FishCard } from '@/components/FishCard';
@@ -158,14 +158,12 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
+    ...readingColumn,
     paddingHorizontal: 16,
     paddingTop: 16,
   },
   title: {
-    fontFamily: FontNames.sansBold,
-    fontSize: 26,
-    lineHeight: 30,
-    marginTop: 6,
+    ...pageHeading,
     marginBottom: 4,
   },
   sub: {
@@ -177,11 +175,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderRadius: 14,
+    borderRadius: 12,
     paddingHorizontal: 14,
-    height: 46,
+    minHeight: 48,
     gap: 10,
-    marginBottom: 10,
+    marginBottom: 12,
   },
   searchInput: {
     flex: 1,
@@ -199,17 +197,17 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 16,
     zIndex: 25,
-    borderRadius: 16,
-    paddingHorizontal: 20,
-    height: 52,
+    borderRadius: 26,
+    paddingHorizontal: 18,
+    minHeight: 52,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    shadowColor: '#0a1e3c',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.28,
-    shadowRadius: 24,
-    elevation: 8,
+    shadowColor: '#083E49',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.18,
+    shadowRadius: 8,
+    elevation: 4,
   },
   fabPlus: {
     fontSize: 24,

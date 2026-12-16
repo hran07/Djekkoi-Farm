@@ -2,7 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, Image, RefreshControl } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/hooks/useTheme';
-import { FontNames } from '@/constants/theme';
+import { pageHeading, readingColumn, FontNames } from '@/constants/theme';
 import { useStore } from '@/context/StoreContext';
 import { SaleCard } from '@/components/SaleCard';
 import { Button } from '@/components/Button';
@@ -132,14 +132,12 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
+    ...readingColumn,
     paddingHorizontal: 16,
     paddingTop: 16,
   },
   title: {
-    fontFamily: FontNames.sansBold,
-    fontSize: 26,
-    lineHeight: 30,
-    marginTop: 6,
+    ...pageHeading,
     marginBottom: 4,
   },
   sub: {

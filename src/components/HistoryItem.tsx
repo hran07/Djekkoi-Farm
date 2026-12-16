@@ -1,4 +1,5 @@
 import React from 'react';
+import Svg, { Path } from 'react-native-svg';
 import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
 import { useTheme } from '@/hooks/useTheme';
 import { FontNames } from '@/constants/theme';
@@ -14,19 +15,11 @@ export const HistoryItem: React.FC<HistoryItemProps> = ({ item }) => {
   const theme = useTheme();
   const { openSheet } = useStore();
 
-  const getEmojiIcon = (tipe: HistoryEntry['tipe']) => {
-    switch (tipe) {
-      case 'masuk':
-        return '📥';
-      case 'keluar':
-        return '📤';
-      case 'edit_ikan':
-        return '✏️';
-      case 'edit_kolam':
-        return '🛠️';
-      default:
-        return '📝';
-    }
+  const iconPath = {
+    masuk: 'M12 3v13m-5-5 5 5 5-5M4 17v4h16v-4',
+    keluar: 'M12 16V3m-5 5 5-5 5 5M4 17v4h16v-4',
+    edit_ikan: 'M4 16L16 4l4 4L8 20H4zM13 7l4 4',
+    edit_kolam: 'M3 7q4-4 9 0t9 0M3 13q4-4 9 0t9 0M3 19q4-4 9 0t9 0',
   };
 
   const getTitle = () => {
@@ -46,7 +39,11 @@ export const HistoryItem: React.FC<HistoryItemProps> = ({ item }) => {
         },
       ]}
     >
-      <Text style={styles.icon}>{getEmojiIcon(item.tipe)}</Text>
+      <View style={[styles.icon, { backgroundColor: theme.accentSoft }]}>
+        <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={theme.accent} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+          <Path d={iconPath[item.tipe] ?? 'M4 6h16M4 12h16M4 18h10'} />
+        </Svg>
+      </View>
 
       <View style={styles.body}>
         <View style={styles.topRow}>
@@ -123,8 +120,11 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   icon: {
-    fontSize: 22,
-    lineHeight: 26,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   body: {
     flex: 1,

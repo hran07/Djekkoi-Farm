@@ -16,7 +16,7 @@ import { Badge, BadgeType } from '@/components/Badge';
 import { Button } from '@/components/Button';
 import { KoiArt } from '@/components/KoiArt';
 import { Skeleton } from '@/components/Skeleton';
-import { FontNames } from '@/constants/theme';
+import { pageHeading, readingColumn, FontNames } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useStore } from '@/context/StoreContext';
 import { useTheme } from '@/hooks/useTheme';
@@ -119,7 +119,7 @@ function ProductCardSkeleton() {
         <View
           style={[
             styles.priceBox,
-            { backgroundColor: theme.surface2, borderColor: theme.line },
+              { borderTopColor: theme.line },
           ]}
         >
           <View style={{ gap: 4 }}>
@@ -445,7 +445,7 @@ export default function MarketplaceScreen() {
         <View style={{ flex: 1 }}>
           <Text style={[styles.title, { color: theme.ink }]}>Marketplace</Text>
           <Text style={[styles.sub, { color: theme.muted }]}>
-            Semua ikan yang sedang dijual oleh para peternak.
+            Koi yang tersedia dari para peternak.
           </Text>
         </View>
       </View>
@@ -499,12 +499,12 @@ export default function MarketplaceScreen() {
             <TouchableOpacity
               style={[
                 styles.sortChip,
-                sortOption === item.key && {
-                  backgroundColor: theme.accentSoft,
-                  borderColor: theme.accent,
-                },
-                { borderColor: theme.line },
+                sortOption === item.key
+                  ? { backgroundColor: theme.accent, borderColor: theme.accent }
+                  : { backgroundColor: theme.surface, borderColor: theme.line },
               ]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: sortOption === item.key }}
               onPress={() => handleSelectSort(item.key)}
             >
               <Text
@@ -512,7 +512,7 @@ export default function MarketplaceScreen() {
                   styles.sortChipText,
                   {
                     color:
-                      sortOption === item.key ? theme.accent : theme.muted,
+                      sortOption === item.key ? theme.onAccent : theme.muted,
                   },
                 ]}
               >
@@ -563,7 +563,7 @@ export default function MarketplaceScreen() {
             <View
               style={[
                 styles.gradeTag,
-                { backgroundColor: 'rgba(0, 0, 0, 0.72)' },
+                { backgroundColor: 'rgba(5, 39, 45, 0.88)' },
               ]}
             >
               <Text style={styles.gradeTagText}>Grade {product.grade}</Text>
@@ -595,8 +595,8 @@ export default function MarketplaceScreen() {
           {/* Kolam & Stok */}
           <View style={styles.metaRow}>
             <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              <Text style={[styles.metaPond, { color: theme.ink }]} numberOfLines={1}>
-                📍 {product.storeName || product.kolamName || '-'}
+              <Text style={[styles.metaPond, { flexShrink: 1 }, { color: theme.ink }]} numberOfLines={1}>
+                {product.storeName || product.kolamName || '-'}
               </Text>
               {distanceBadge && (
                 <Text style={{ fontSize: 11, color: theme.accent, fontFamily: FontNames.sansSemiBold }}>
@@ -618,9 +618,9 @@ export default function MarketplaceScreen() {
           >
             <View>
               <Text style={[styles.priceSub, { color: theme.muted }]}>
-                Harga Penjualan
+                Harga jual
               </Text>
-              <Text style={[styles.priceMain, { color: theme.red }]}>
+              <Text style={[styles.priceMain, { color: theme.accent }]}>
                 {rp(product.hargaJual)}
                 <Text style={[styles.pricePer, { color: theme.muted }]}>
                   {' '}
@@ -656,7 +656,7 @@ export default function MarketplaceScreen() {
               style={styles.detailBtn}
               onPress={() => openSheet('fishDetail', product)}
             >
-              Lihat Detail
+              Lihat detail
             </Button>
             {isOwner && (
               <Button
@@ -664,7 +664,7 @@ export default function MarketplaceScreen() {
                 style={styles.disconnectBtn}
                 onPress={() => toggleDisplay(product.id)}
               >
-                Batal Jual
+                Batal jual
               </Button>
             )}
           </View>
@@ -838,7 +838,7 @@ export default function MarketplaceScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  content: { paddingHorizontal: 16, paddingTop: 16 },
+  content: { ...readingColumn, paddingHorizontal: 16, paddingTop: 16 },
 
   headerRow: {
     flexDirection: 'row',
@@ -848,10 +848,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   title: {
-    fontFamily: FontNames.sansBold,
-    fontSize: 26,
-    lineHeight: 30,
-    marginTop: 4,
+    ...pageHeading,
     marginBottom: 4,
   },
   sub: {
@@ -864,12 +861,12 @@ const styles = StyleSheet.create({
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 14,
     borderWidth: 1,
-    marginBottom: 10,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    minHeight: 48,
+    gap: 10,
+    marginBottom: 12,
   },
   searchInput: {
     flex: 1,
@@ -886,14 +883,15 @@ const styles = StyleSheet.create({
   },
   sortContent: { gap: 8 },
   sortChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 20,
+    paddingHorizontal: 12,
+    minHeight: 40,
+    justifyContent: 'center',
+    borderRadius: 10,
     borderWidth: 1,
   },
   sortChipText: {
-    fontFamily: FontNames.sansMedium,
-    fontSize: 12.5,
+    fontFamily: FontNames.sansSemiBold,
+    fontSize: 13,
   },
 
   // Product Card
@@ -952,8 +950,8 @@ const styles = StyleSheet.create({
 
   // Card Body
   productBody: {
-    padding: 14,
-    gap: 8,
+    padding: 16,
+    gap: 9,
   },
   productTitleRow: {
     flexDirection: 'row',
@@ -963,7 +961,7 @@ const styles = StyleSheet.create({
   },
   productTitle: {
     fontFamily: FontNames.sansBold,
-    fontSize: 19,
+    fontSize: 21,
     flex: 1,
   },
   productSpecs: {
@@ -986,12 +984,12 @@ const styles = StyleSheet.create({
   },
   priceBox: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 12,
-    borderWidth: 1,
+    gap: 6,
+    paddingTop: 12,
+    borderTopWidth: 1,
     marginVertical: 4,
   },
   priceSub: {
@@ -1000,7 +998,7 @@ const styles = StyleSheet.create({
   },
   priceMain: {
     fontFamily: FontNames.sansBold,
-    fontSize: 16.5,
+    fontSize: 21,
   },
   pricePer: {
     fontFamily: FontNames.sansRegular,

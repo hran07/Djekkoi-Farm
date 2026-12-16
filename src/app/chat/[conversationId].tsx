@@ -1,5 +1,5 @@
 import { Button } from "@/components/Button";
-import { FontNames } from "@/constants/theme";
+import { readingColumn, FontNames } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/hooks/useTheme";
 import {
@@ -42,20 +42,18 @@ export default function ChatScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { user, profile } = useAuth();
+  const { user } = useAuth();
 
   const {
     conversationId,
     sellerId,
     sellerName,
-    currentUserName,
     productId,
     productName,
   } = useLocalSearchParams<{
     conversationId: string;
     sellerId?: string;
     sellerName?: string;
-    currentUserName?: string;
     productId?: string;
     productName?: string;
   }>();
@@ -67,7 +65,7 @@ export default function ChatScreen() {
   const [isSending, setIsSending] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Akses percakapan: selalu mulai dari 'checking' sampai conversation terresolve dari Firestore.
+  // Akses percakapan: selalu mulai dari 'checking' sampai conversation terresolve dari Supabase.
   const [access, setAccess] = useState<"checking" | "ok" | "notfound" | "error">(
     "checking",
   );
@@ -84,19 +82,12 @@ export default function ChatScreen() {
       try {
         const targetSellerId = sellerId || "";
         const targetProductId = productId || "";
-        const targetProductName = productName || "Ikan Koi";
-        const myName =
-          currentUserName || profile?.name || user.displayName || "Pembeli";
-        const sName = sellerName || "Penjual";
 
         if (targetSellerId && targetProductId) {
           const conv = await getOrCreateConversation({
             currentUserId: user.uid,
-            currentUserName: myName,
             sellerId: targetSellerId,
-            sellerName: sName,
             productId: targetProductId,
-            productName: targetProductName,
           });
           if (!cancelled) {
             setConversation(conv);
@@ -138,10 +129,8 @@ export default function ChatScreen() {
     conversationId,
     sellerId,
     sellerName,
-    currentUserName,
     productId,
     productName,
-    profile,
     retryKey,
   ]);
 
@@ -217,9 +206,6 @@ export default function ChatScreen() {
       setIsSending(true);
       setInputText("");
       await sendMessage(resolvedConversationId, trimmed, user.uid);
-      setTimeout(() => {
-        flatListRef.current?.scrollToEnd({ animated: true });
-      }, 50);
     } catch (err: any) {
       console.warn("[ChatScreen] Gagal mengirim pesan:", err?.message || err);
       setInputText(trimmed);
@@ -262,7 +248,7 @@ export default function ChatScreen() {
           <Text
             style={[
               styles.messageText,
-              { color: isOwn ? "#ffffff" : theme.ink },
+              { color: isOwn ? theme.onAccent : theme.ink },
             ]}
           >
             {item.text}
@@ -271,7 +257,7 @@ export default function ChatScreen() {
             <Text
               style={[
                 styles.timeText,
-                { color: isOwn ? "rgba(255, 255, 255, 0.7)" : theme.muted },
+                { color: isOwn ? theme.onAccent : theme.muted },
               ]}
             >
               {timeStr}
@@ -509,14 +495,14 @@ export default function ChatScreen() {
               activeOpacity={0.8}
             >
               {isSending ? (
-                <ActivityIndicator size="small" color="#ffffff" />
+                <ActivityIndicator size="small" color={theme.onAccent} />
               ) : (
                 <Svg
                   width={18}
                   height={18}
                   viewBox="0 0 24 24"
                   fill="none"
-                  stroke={inputText.trim().length > 0 ? "#ffffff" : theme.muted}
+                  stroke={inputText.trim().length > 0 ? theme.onAccent : theme.muted}
                   strokeWidth={2.2}
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -538,6 +524,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   header: {
+    ...readingColumn,
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 16,
@@ -546,19 +533,19 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   backBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     borderWidth: 1,
-    justifyContent: "center",
-    alignItems: "center",
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   headerInfo: {
     flex: 1,
   },
   headerTitle: {
     fontFamily: FontNames.sansBold,
-    fontSize: 16,
+    fontSize: 18,
   },
   headerSubtitle: {
     fontFamily: FontNames.sansMedium,
@@ -578,9 +565,10 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   listContent: {
+    ...readingColumn,
     paddingHorizontal: 16,
     paddingVertical: 16,
-    gap: 10,
+    gap: 4,
   },
   bubbleRow: {
     flexDirection: "row",
@@ -608,12 +596,12 @@ const styles = StyleSheet.create({
   },
   messageText: {
     fontFamily: FontNames.sansRegular,
-    fontSize: 14.5,
-    lineHeight: 20,
+    fontSize: 15,
+    lineHeight: 22,
   },
   timeText: {
     fontFamily: FontNames.sansMedium,
-    fontSize: 10.5,
+    fontSize: 11.5,
     alignSelf: "flex-end",
     marginTop: 4,
   },
@@ -654,6 +642,7 @@ const styles = StyleSheet.create({
     maxWidth: 280,
   },
   inputContainer: {
+    ...readingColumn,
     flexDirection: "row",
     alignItems: "flex-end",
     paddingHorizontal: 14,

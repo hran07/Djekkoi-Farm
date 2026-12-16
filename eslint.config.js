@@ -5,6 +5,6 @@ const expoConfig = require("eslint-config-expo/flat");
 module.exports = defineConfig([
   expoConfig,
   {
-    ignores: ["dist/*", "notification-server/*"],
+    ignores: ["dist/*", "supabase/functions/**"],
   }
 ]);

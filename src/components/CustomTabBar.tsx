@@ -21,8 +21,8 @@ const TAB_CONFIGS: TabItemConfig[] = [
     label: "Marketplace",
     iconName: "marketplace",
   },
-  { name: "index", href: "/(tabs)", label: "Dashboard", iconName: "dashboard" },
-  { name: "stock", href: "/(tabs)/stock", label: "Stock", iconName: "kelola" },
+  { name: "index", href: "/(tabs)", label: "Beranda", iconName: "dashboard" },
+  { name: "stock", href: "/(tabs)/stock", label: "Stok", iconName: "kelola" },
   {
     name: "account",
     href: "/(tabs)/account",
@@ -56,7 +56,7 @@ export const CustomTabBar: React.FC<any> = ({ state, navigation }) => {
 
   return (
     <View
-      style={[styles.wrapper, { paddingBottom: bottomPad }]}
+      style={[styles.wrapper, { paddingBottom: bottomPad, backgroundColor: theme.surface, borderTopColor: theme.line }]}
       pointerEvents="box-none"
     >
       <View
@@ -64,8 +64,6 @@ export const CustomTabBar: React.FC<any> = ({ state, navigation }) => {
           styles.bar,
           {
             backgroundColor: theme.surface,
-            borderColor: theme.line,
-            shadowColor: theme.ink,
           },
         ]}
       >
@@ -104,12 +102,12 @@ export const CustomTabBar: React.FC<any> = ({ state, navigation }) => {
               accessibilityLabel={config.label}
               activeOpacity={0.7}
             >
-              {/* Active background pill */}
+              {/* Active indicator */}
               {isFocused && (
                 <View
                   style={[
-                    styles.activePill,
-                    { backgroundColor: theme.accentSoft },
+                    styles.indicator,
+                    { backgroundColor: theme.accent },
                   ]}
                 />
               )}
@@ -132,6 +130,7 @@ export const CustomTabBar: React.FC<any> = ({ state, navigation }) => {
                   { color },
                   isFocused && styles.tabLabelActive,
                 ]}
+                adjustsFontSizeToFit
                 numberOfLines={1}
               >
                 {config.label}
@@ -150,20 +149,16 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    paddingHorizontal: 14,
+    borderTopWidth: 1,
     zIndex: 30,
     pointerEvents: "box-none",
   } as any,
   bar: {
     flexDirection: "row",
-    borderRadius: 28,
-    borderWidth: 1,
-    paddingVertical: 8,
-    paddingHorizontal: 6,
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.18,
-    shadowRadius: 24,
-    elevation: 16,
+    width: "100%",
+    maxWidth: 720,
+    alignSelf: "center",
+    paddingTop: 5,
   },
   tabButton: {
     flex: 1,
@@ -175,11 +170,12 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     minHeight: 56,
   },
-  activePill: {
-    ...StyleSheet.absoluteFill,
-    borderRadius: 22,
-    marginHorizontal: 2,
-    marginVertical: 2,
+  indicator: {
+    position: "absolute",
+    top: -6,
+    height: 3,
+    width: 40,
+    borderRadius: 2,
   },
   iconWrap: {
     width: 32,
@@ -193,8 +189,8 @@ const styles = StyleSheet.create({
   },
   tabLabel: {
     fontFamily: FontNames.sansMedium,
-    fontSize: 10.5,
-    lineHeight: 13,
+    fontSize: 11,
+    lineHeight: 16,
     letterSpacing: 0.1,
   },
   tabLabelActive: {

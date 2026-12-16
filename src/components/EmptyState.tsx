@@ -13,7 +13,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({ title, description, styl
   const theme = useTheme();
 
   return (
-    <View style={[styles.container, { borderColor: theme.line }, style]}>
+    <View style={[styles.container, { backgroundColor: theme.surface2 }, style]}>
       <Text style={[styles.title, { color: theme.ink }]}>{title}</Text>
       <Text style={[styles.description, { color: theme.muted }]}>{description}</Text>
     </View>
@@ -22,9 +22,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({ title, description, styl
 
 const styles = StyleSheet.create({
   container: {
-    borderWidth: 2,
-    borderStyle: 'dashed',
-    borderRadius: 20,
+    borderRadius: 14,
     paddingVertical: 28,
     paddingHorizontal: 18,
     alignItems: 'center',
@@ -33,7 +31,7 @@ const styles = StyleSheet.create({
   },
   title: {
     fontFamily: FontNames.sansBold,
-    fontSize: 16,
+    fontSize: 17,
     marginBottom: 4,
     textAlign: 'center',
   },
@@ -41,6 +39,7 @@ const styles = StyleSheet.create({
     fontFamily: FontNames.sansMedium,
     fontSize: 13.5,
     textAlign: 'center',
-    lineHeight: 19,
+    lineHeight: 21,
+    maxWidth: 340,
   },
 });

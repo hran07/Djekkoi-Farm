@@ -75,8 +75,8 @@ export const Button: React.FC<ButtonProps> = ({
       border = 'transparent';
     }
 
-    const height = size === 'sm' ? 36 : 44;
-    const borderRadius = size === 'sm' ? 10 : 12;
+    const height = size === 'sm' ? 40 : 48;
+    const borderRadius = size === 'sm' ? 9 : 12;
     const paddingHorizontal = size === 'sm' ? 12 : 16;
 
     return {
@@ -95,7 +95,7 @@ export const Button: React.FC<ButtonProps> = ({
 
   const getTextColor = (): string => {
     if (variant === 'pri') return theme.onAccent;
-    if (variant === 'red') return '#ffffff';
+    if (variant === 'red') return theme.onAccent;
     if (variant === 'ghost') return theme.ink;
     return theme.ink;
   };
@@ -114,6 +114,7 @@ export const Button: React.FC<ButtonProps> = ({
       ]}
       onPress={onPress}
       disabled={isDisabled}
+      accessibilityState={{ disabled: isDisabled, busy: loading }}
       accessibilityRole="button"
       accessibilityLabel={
         accessibilityLabel || (plainText !== null ? plainText : undefined)
@@ -148,6 +149,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   text: {
+    flexShrink: 1,
     fontFamily: FontNames.sansBold,
     textAlign: 'center',
   },

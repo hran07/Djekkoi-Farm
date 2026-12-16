@@ -2,7 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, RefreshControl } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/hooks/useTheme';
-import { FontNames, LOW } from '@/constants/theme';
+import { pageHeading, readingColumn, FontNames, LOW } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useStore } from '@/context/StoreContext';
 import { PondHero } from '@/components/PondHero';
@@ -68,7 +68,7 @@ export default function DashboardScreen() {
   const periodLabel = periodLabelMap[periodFilter] || '30 hari terakhir';
 
   // Stock alerts
-  const alerts: { type: 'warn' | 'bad' | 'ok'; icon: string; text: string }[] = [];
+  const alerts: { type: 'warn' | 'bad' | 'ok'; text: string }[] = [];
 
   const byVariety: Record<string, number> = {};
   state.fish.forEach((f) => {
@@ -79,7 +79,6 @@ export default function DashboardScreen() {
     if (byVariety[v] <= LOW) {
       alerts.push({
         type: 'warn',
-        icon: '⚠️',
         text: `Stok ${v} menipis, tersisa ${byVariety[v]} ekor.`,
       });
     }
@@ -90,13 +89,11 @@ export default function DashboardScreen() {
     if (f.kondisi === 'Sakit') {
       alerts.push({
         type: 'bad',
-        icon: '🔴',
         text: `${f.jumlah} ekor ${f.varietas} berstatus sakit di ${pondName}.`,
       });
     } else if (f.kondisi === 'Karantina') {
       alerts.push({
         type: 'warn',
-        icon: '🟡',
         text: `${f.jumlah} ekor ${f.varietas} masih karantina di ${pondName}.`,
       });
     }
@@ -107,7 +104,6 @@ export default function DashboardScreen() {
     if (!hasFishInPond) {
       alerts.push({
         type: 'warn',
-        icon: '💧',
         text: `${p.name} sedang kosong.`,
       });
     }
@@ -128,7 +124,7 @@ export default function DashboardScreen() {
   );
 
   return (
-    <ScrollView
+      <ScrollView
       style={[styles.container, { backgroundColor: theme.bg }]}
       contentContainerStyle={[
         styles.content,
@@ -149,7 +145,7 @@ export default function DashboardScreen() {
           Halo, {profile?.name || 'Peternak'}
         </Text>
         <Text style={[styles.greetingSub, { color: theme.muted }]}>
-          Ringkasan kolam &amp; stok ikan Anda
+          Ringkasan kolam dan stok koi
         </Text>
       </View>
 
@@ -178,51 +174,29 @@ export default function DashboardScreen() {
         ))}
       </ScrollView>
 
-      {/* 2x2 Grid Tiles */}
-      <View style={styles.pairGrid}>
-        <View style={[styles.tile, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-          <Text style={[styles.tileTitle, { color: theme.muted }]}>🏊 Total kolam</Text>
-          <Text style={[styles.tileNum, { color: theme.ink }]}>{state.ponds.length}</Text>
-          <View style={[styles.tileBadge, { backgroundColor: theme.accentSoft }]}>
-            <Text style={[styles.tileBadgeText, { color: theme.accent }]}>{occupiedPondsCount} terisi</Text>
+      <View style={[styles.summary, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+        <View style={styles.flow}>
+          <View style={styles.metric}>
+            <Text style={[styles.caption, { color: theme.muted }]}>Ikan masuk</Text>
+            <Text style={[styles.count, { color: theme.accent }]}>{masukCount}</Text>
+          </View>
+          <View style={[styles.divider, { backgroundColor: theme.line }]} />
+          <View style={styles.metric}>
+            <Text style={[styles.caption, { color: theme.muted }]}>Ikan keluar</Text>
+            <Text style={[styles.count, { color: theme.ink }]}>{keluarCount}</Text>
+            <Text style={[styles.caption, { color: theme.muted }]}>{soldCount} terjual, {movedCount} pindah</Text>
           </View>
         </View>
-
-        <View style={[styles.tile, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-          <Text style={[styles.tileTitle, { color: theme.muted }]}>📥 Ikan masuk</Text>
-          <Text style={[styles.tileNum, { color: theme.ink }]}>{masukCount}</Text>
-          <View style={[styles.tileBadge, { backgroundColor: theme.okSoft }]}>
-            <Text style={[styles.tileBadgeText, { color: theme.ok }]}>{periodLabel}</Text>
-          </View>
+        <View style={[styles.revenue, { borderTopColor: theme.line }]}>
+          <Text style={[styles.caption, { color: theme.muted }]}>Penjualan {periodLabel}</Text>
+          <Text style={[styles.amount, { color: theme.accent }]}>{rp(omzet)}</Text>
         </View>
-
-        <View style={[styles.tile, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-          <Text style={[styles.tileTitle, { color: theme.muted }]}>📤 Ikan keluar</Text>
-          <Text style={[styles.tileNum, { color: theme.ink }]}>{keluarCount}</Text>
-          <Text style={[styles.tileSub, { color: theme.muted }]}>
-            {soldCount} terjual · {movedCount} pindah
-          </Text>
-        </View>
-
-        <View style={[styles.tile, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-          <Text style={[styles.tileTitle, { color: theme.muted }]}>Est. laba kotor</Text>
-          <Text style={[styles.tileNumSmall, { color: theme.ink }]}>{rp(laba)}</Text>
-          <Text style={[styles.tileSub, { color: theme.muted }]}>dari harga beli</Text>
-        </View>
-      </View>
-
-      {/* Sales Ribbon */}
-      <View style={[styles.ribbon, { backgroundColor: theme.red }]}>
-        <View style={styles.ribbonGloss} />
-        <View>
-          <Text style={styles.ribbonSmall}>💰 Total penjualan · {periodLabel}</Text>
-          <Text style={styles.ribbonNum}>{rp(omzet)}</Text>
-        </View>
-        <View style={styles.ribbonRight}>
-          <View style={styles.ribbonPill}>
-            <Text style={styles.ribbonPillText}>{soldList.length} transaksi</Text>
-          </View>
-          <Text style={[styles.ribbonSmall, { marginTop: 4 }]}>{soldCount} ekor terjual</Text>
+        <Text style={[styles.caption, { color: theme.muted }]}>
+          {soldList.length} transaksi, {soldCount} ekor terjual
+        </Text>
+        <View style={styles.profit}>
+          <Text style={[styles.caption, { color: theme.muted }]}>Est. laba kotor dari harga beli</Text>
+          <Text style={[styles.value, { color: theme.ink }]}>{rp(laba)}</Text>
         </View>
       </View>
 
@@ -230,7 +204,7 @@ export default function DashboardScreen() {
       <View style={styles.secTitleRow}>
         <Text style={[styles.secTitle, { color: theme.ink }]}>Informasi stok</Text>
         <View style={[styles.secBadge, { backgroundColor: theme.goldSoft }]}>
-          <Text style={[styles.secBadgeText, { color: theme.gold }]}>⚠️ {alerts.length} notif</Text>
+          <Text style={[styles.secBadgeText, { color: theme.gold }]}>{alerts.length} peringatan</Text>
         </View>
       </View>
       <View style={styles.alertsContainer}>
@@ -247,13 +221,11 @@ export default function DashboardScreen() {
                   : { backgroundColor: theme.okSoft, borderLeftColor: theme.ok },
               ]}
             >
-              <Text style={styles.alertIcon}>{a.icon}</Text>
               <Text style={[styles.alertText, { color: theme.ink }]}>{a.text}</Text>
             </View>
           ))
         ) : (
           <View style={[styles.alertCard, { backgroundColor: theme.okSoft, borderLeftColor: theme.ok }]}>
-            <Text style={styles.alertIcon}>✅</Text>
             <Text style={[styles.alertText, { color: theme.ink }]}>Semua stok aman.</Text>
           </View>
         )}
@@ -262,7 +234,7 @@ export default function DashboardScreen() {
       {/* Recent Transactions Summary */}
       <View style={styles.secTitleRow}>
         <Text style={[styles.secTitle, { color: theme.ink }]}>Ringkasan transaksi</Text>
-        <Text style={[styles.secSubtitle, { color: theme.muted }]}>📊 5 terbaru</Text>
+        <Text style={[styles.secSubtitle, { color: theme.muted }]}>5 terbaru</Text>
       </View>
       {recentSales.length > 0 ? (
         <View style={[styles.trxBox, { backgroundColor: theme.surface, borderColor: theme.line }]}>
@@ -288,7 +260,7 @@ export default function DashboardScreen() {
                   {fdate(h.ts)}, {h.sale?.metode}
                 </Text>
               </View>
-              <Text style={[styles.trxPrice, { color: theme.red }]}>
+              <Text style={[styles.trxPrice, { color: theme.accent }]}>
                 {rp((h.sale?.harga || 0) * (h.jumlah || 1))}
               </Text>
             </View>
@@ -304,7 +276,7 @@ export default function DashboardScreen() {
       {/* Pond Distribution Bar Chart */}
       <View style={styles.secTitleRow}>
         <Text style={[styles.secTitle, { color: theme.ink }]}>Sebaran per kolam</Text>
-        <Text style={[styles.secSubtitle, { color: theme.muted }]}>🏊 distribusi</Text>
+        <Text style={[styles.secSubtitle, { color: theme.muted }]}>{occupiedPondsCount} dari {state.ponds.length} terisi</Text>
       </View>
       <View style={styles.barsContainer}>
         {state.ponds.map((p) => {
@@ -341,6 +313,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
+    ...readingColumn,
     paddingHorizontal: 16,
     paddingTop: 16,
   },
@@ -348,9 +321,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   greetingText: {
-    fontFamily: FontNames.sansBold,
-    fontSize: 20,
-    lineHeight: 26,
+    ...pageHeading,
   },
   greetingSub: {
     fontFamily: FontNames.sansMedium,
@@ -361,105 +332,30 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     marginBottom: 14,
   },
-  pairGrid: {
+  summary: { padding: 18, borderWidth: 1, borderRadius: 16 },
+  flow: { flexDirection: 'row', gap: 16, paddingBottom: 16 },
+  metric: { flex: 1, gap: 3 },
+  divider: { width: 1 },
+  count: { fontFamily: FontNames.sansBold, fontSize: 30, letterSpacing: -1 },
+  caption: { fontFamily: FontNames.sansMedium, fontSize: 13, lineHeight: 19 },
+  revenue: {
+    borderTopWidth: 1,
+    paddingTop: 14,
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
-    marginBottom: 12,
-  },
-  tile: {
-    width: '48.5%',
-    borderWidth: 1,
-    borderRadius: 20,
-    padding: 16,
-    gap: 2,
-  },
-  tileTitle: {
-    fontFamily: FontNames.sansSemiBold,
-    fontSize: 12.5,
-    letterSpacing: 0.1,
-    marginBottom: 4,
-  },
-  tileNum: {
-    fontFamily: FontNames.sansBold,
-    fontSize: 34,
-    lineHeight: 38,
-    letterSpacing: -1,
-    marginBottom: 6,
-  },
-  tileNumSmall: {
-    fontFamily: FontNames.sansBold,
-    fontSize: 22,
-    lineHeight: 28,
-    letterSpacing: -0.5,
-    marginBottom: 6,
-  },
-  tileSub: {
-    fontFamily: FontNames.sansMedium,
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  tileBadge: {
-    alignSelf: 'flex-start',
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    marginTop: 2,
-  },
-  tileBadgeText: {
-    fontFamily: FontNames.sansSemiBold,
-    fontSize: 11,
-  },
-  ribbon: {
-    borderRadius: 22,
-    paddingHorizontal: 20,
-    paddingVertical: 18,
-    marginBottom: 12,
-    flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    alignItems: 'flex-end',
-    overflow: 'hidden',
-    position: 'relative',
+    gap: 6,
   },
-  ribbonGloss: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: '50%',
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderRadius: 22,
+  amount: { fontFamily: FontNames.sansBold, fontSize: 22, letterSpacing: -0.5 },
+  profit: {
+    marginTop: 12,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 6,
   },
-  ribbonSmall: {
-    color: '#ffffff',
-    fontFamily: FontNames.sansSemiBold,
-    fontSize: 12.5,
-    opacity: 0.9,
-    letterSpacing: 0.1,
-  },
-  ribbonNum: {
-    color: '#ffffff',
-    fontFamily: FontNames.sansBold,
-    fontSize: 32,
-    lineHeight: 36,
-    marginTop: 4,
-    letterSpacing: -1,
-  },
-  ribbonRight: {
-    alignItems: 'flex-end',
-    gap: 4,
-  },
-  ribbonPill: {
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  ribbonPillText: {
-    color: '#ffffff',
-    fontFamily: FontNames.sansBold,
-    fontSize: 12,
-  },
+  value: { fontFamily: FontNames.sansBold, fontSize: 15 },
   secTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -468,6 +364,7 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   secTitle: {
+    flexShrink: 1,
     fontFamily: FontNames.sansBold,
     fontSize: 18,
     letterSpacing: -0.3,
@@ -496,9 +393,6 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: 10,
     borderLeftWidth: 3,
-  },
-  alertIcon: {
-    fontSize: 15,
   },
   alertText: {
     fontFamily: FontNames.sansMedium,
@@ -533,6 +427,8 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   trxPrice: {
+    maxWidth: '53%',
+    textAlign: 'right',
     fontFamily: FontNames.sansBold,
     fontSize: 15.5,
   },

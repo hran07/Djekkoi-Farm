@@ -48,12 +48,8 @@ example
 # konfigurasi klien publik Firebase. Jika ingin menyimpannya di luar repo,
 # gunakan EAS file environment variable GOOGLE_SERVICES_JSON sebagai gantinya.
 
-# notification-server (push notification) — JANGAN commit rahasia
-notification-server/.env
-notification-server/serviceAccountKey.json
-notification-server/*.json
-!notification-server/package.json
-!notification-server/package-lock.json
-node_modules
-
-.env.local
+# Private credentials and Supabase CLI state
+.env
+serviceAccountKey.json
+supabase/.temp/
+supabase/.branches/

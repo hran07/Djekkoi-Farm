@@ -96,9 +96,9 @@ export const SellFishSheet: React.FC<SellFishSheetProps> = ({ fish }) => {
       </View>
 
       {/* Live Total Transaction Box */}
-      <View style={[styles.totalBox, { backgroundColor: theme.redSoft }]}>
+      <View style={[styles.totalBox, { backgroundColor: theme.accentSoft }]}>
         <Text style={[styles.totalLabel, { color: theme.ink }]}>Total transaksi</Text>
-        <Text style={[styles.totalAmount, { color: theme.red }]}>{rp(totalTransaction)}</Text>
+        <Text style={[styles.totalAmount, { color: theme.accent }]}>{rp(totalTransaction)}</Text>
       </View>
 
       <Field label="Nama pembeli" required>
@@ -174,11 +174,13 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    minHeight: 44,
+    minHeight: 48,
     fontFamily: FontNames.sansMedium,
     fontSize: 14.5,
   },
   totalBox: {
+    flexWrap: 'wrap',
+    gap: 6,
     borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: 12,

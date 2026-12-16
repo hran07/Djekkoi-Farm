@@ -16,7 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { useTheme } from '@/hooks/useTheme';
 import { FontNames } from '@/constants/theme';
-import { Logo } from '@/components/Logo';
+import { PondCover } from '@/components/PondCover';
 import { Button } from '@/components/Button';
 import { Field } from '@/components/Field';
 import { useAuth, getAuthErrorMessage } from '@/context/AuthContext';
@@ -49,7 +49,9 @@ export default function RegisterScreen() {
     const timer = setInterval(() => {
       setCooldown((prev) => prev - 1);
     }, 1000);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+    };
   }, [cooldown]);
 
   const handleRegister = async () => {
@@ -120,17 +122,10 @@ export default function RegisterScreen() {
         <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
           <View>
         {/* Brand Header */}
-        <View style={styles.brandHeader}>
-          <Logo size={56} />
-          <Text style={[styles.brandTitle, { color: theme.ink }]}>
-            {isRegistered ? 'Verifikasi Akun' : 'Daftar Akun Baru'}
-          </Text>
-          <Text style={[styles.brandSubtitle, { color: theme.muted }]}>
-            {isRegistered
-              ? 'Satu langkah lagi untuk mulai mengelola kolam & ikan koi Anda'
-              : 'Buat akun untuk mencatat dan mengelola seluruh ikan koi Anda'}
-          </Text>
-        </View>
+        <PondCover
+          title={isRegistered ? 'Verifikasi akun' : 'Daftar akun'}
+          subtitle={isRegistered ? 'Periksa email untuk mengaktifkan akun Anda.' : 'Mulai catat koleksi koi Anda di Djekkoi Farm.'}
+        />
 
         {isRegistered ? (
           /* Verification Screen */
@@ -152,14 +147,14 @@ export default function RegisterScreen() {
               </View>
 
               <Text style={[styles.verificationTitle, { color: theme.ink }]}>
-                Email Verifikasi Terkirim!
+                Email verifikasi terkirim
               </Text>
 
               <Text style={[styles.verificationDesc, { color: theme.muted }]}>
                 Kami telah mengirim tautan verifikasi ke email:
               </Text>
 
-              <View style={[styles.emailBadge, { backgroundColor: theme.bg, borderColor: theme.line }]}>
+              <View style={[styles.emailBadge, { backgroundColor: theme.surface, borderColor: theme.muted }]}>
                 <Text style={[styles.emailBadgeText, { color: theme.accent }]}>{email.trim()}</Text>
               </View>
 
@@ -195,7 +190,7 @@ export default function RegisterScreen() {
               onPress={() => router.replace('/login')}
               style={styles.submitBtn}
             >
-              Sudah Verifikasi? Masuk di Sini
+              Sudah verifikasi? Masuk di sini
             </Button>
 
             {/* Tombol Kirim Ulang Email */}
@@ -211,7 +206,7 @@ export default function RegisterScreen() {
               ) : cooldown > 0 ? (
                 `Kirim Ulang Email (${cooldown}s)`
               ) : (
-                'Kirim Ulang Email Verifikasi'
+                'Kirim ulang email verifikasi'
               )}
             </Button>
 
@@ -254,7 +249,7 @@ export default function RegisterScreen() {
               <View
                 style={[
                   styles.inputWrapper,
-                  { backgroundColor: theme.bg, borderColor: theme.line },
+                  { backgroundColor: theme.surface, borderColor: theme.muted },
                 ]}
               >
                 <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={theme.muted} strokeWidth={2}>
@@ -283,7 +278,7 @@ export default function RegisterScreen() {
               <View
                 style={[
                   styles.inputWrapper,
-                  { backgroundColor: theme.bg, borderColor: theme.line },
+                  { backgroundColor: theme.surface, borderColor: theme.muted },
                 ]}
               >
                 <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={theme.muted} strokeWidth={2}>
@@ -311,11 +306,11 @@ export default function RegisterScreen() {
             </Field>
 
             {/* Password Field */}
-            <Field label="Kata Sandi (min. 6 karakter)" required>
+            <Field label="Kata sandi (min. 6 karakter)" required>
               <View
                 style={[
                   styles.inputWrapper,
-                  { backgroundColor: theme.bg, borderColor: theme.line },
+                  { backgroundColor: theme.surface, borderColor: theme.muted },
                 ]}
               >
                 <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={theme.muted} strokeWidth={2}>
@@ -363,11 +358,11 @@ export default function RegisterScreen() {
             </Field>
 
             {/* Confirm Password Field */}
-            <Field label="Ulangi Kata Sandi" required>
+            <Field label="Ulangi kata sandi" required>
               <View
                 style={[
                   styles.inputWrapper,
-                  { backgroundColor: theme.bg, borderColor: theme.line },
+                  { backgroundColor: theme.surface, borderColor: theme.muted },
                 ]}
               >
                 <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={theme.muted} strokeWidth={2}>
@@ -434,36 +429,18 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
+    width: '100%',
+    maxWidth: 536,
+    alignSelf: 'center',
     paddingHorizontal: 20,
     justifyContent: 'center',
   },
-  brandHeader: {
-    alignItems: 'center',
-    marginBottom: 20,
-    gap: 6,
-  },
-  brandTitle: {
-    fontFamily: FontNames.sansBold,
-    fontSize: 26,
-    marginTop: 4,
-    letterSpacing: 0.5,
-  },
-  brandSubtitle: {
-    fontFamily: FontNames.sansMedium,
-    fontSize: 13,
-    textAlign: 'center',
-    maxWidth: 290,
-    lineHeight: 18,
-  },
   card: {
-    borderRadius: 22,
+    borderBottomLeftRadius: 22,
+    borderBottomRightRadius: 22,
     borderWidth: 1,
+    borderTopWidth: 0,
     padding: 20,
-    elevation: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.08,
-    shadowRadius: 10,
   },
   verificationContainer: {
     alignItems: 'center',
@@ -523,7 +500,7 @@ const styles = StyleSheet.create({
   },
   resendBtn: {
     marginTop: 10,
-    height: 48,
+    height: 52,
   },
   changeEmailBtn: {
     alignItems: 'center',
@@ -573,6 +550,7 @@ const styles = StyleSheet.create({
     height: 48,
   },
   footerRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',

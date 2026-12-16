@@ -13,7 +13,7 @@ import { useRouter, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { useTheme } from '@/hooks/useTheme';
-import { FontNames } from '@/constants/theme';
+import { readingColumn, FontNames } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useStore } from '@/context/StoreContext';
 import { useTodos } from '@/hooks/useTodos';
@@ -77,7 +77,9 @@ export default function TodoScreen() {
     const timer = setTimeout(() => {
       todoInputRef.current?.focus();
     }, 180);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+    };
   }, [isAddSheetOpen]);
 
   // Hitung ulang status setiap kali halaman difokuskan kembali
@@ -276,7 +278,7 @@ export default function TodoScreen() {
         <View
           style={[
             styles.progressCard,
-            { backgroundColor: theme.surface, borderColor: theme.line },
+            { backgroundColor: theme.accentSoft, borderColor: theme.accentSoft },
           ]}
         >
           <View style={styles.progressHeader}>
@@ -299,7 +301,7 @@ export default function TodoScreen() {
 
           {/* Bar Progress */}
           <View
-            style={[styles.progressBarTrack, { backgroundColor: theme.surface2 }]}
+            style={[styles.progressBarTrack, { backgroundColor: theme.surface }]}
           >
             <View
               style={[
@@ -525,6 +527,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   header: {
+    ...readingColumn,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
@@ -535,7 +538,7 @@ const styles = StyleSheet.create({
   backBtn: {
     width: 44,
     height: 44,
-    borderRadius: 12,
+    borderRadius: 22,
     borderWidth: 1,
     justifyContent: 'center',
     alignItems: 'center',
@@ -544,8 +547,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   headerTitle: {
-    fontFamily: FontNames.sansBold,
-    fontSize: 18,
+    fontFamily: FontNames.serifExtraBold,
+    fontSize: 21,
+    lineHeight: 29,
   },
   headerSubtitle: {
     fontFamily: FontNames.sansMedium,
@@ -561,6 +565,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   content: {
+    ...readingColumn,
     paddingHorizontal: 16,
     paddingTop: 16,
   },
@@ -609,11 +614,12 @@ const styles = StyleSheet.create({
   },
   progressBadge: {
     fontFamily: FontNames.sansBold,
-    fontSize: 13,
+    fontSize: 23,
+    letterSpacing: -0.6,
   },
   progressBarTrack: {
-    height: 6,
-    borderRadius: 3,
+    height: 9,
+    borderRadius: 5,
     overflow: 'hidden',
   },
   progressBarFill: {
@@ -621,7 +627,7 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   todoList: {
-    gap: 10,
+    gap: 6,
   },
   todoCard: {
     flexDirection: 'row',

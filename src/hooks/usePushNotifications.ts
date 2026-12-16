@@ -10,6 +10,7 @@ import {
   registerForPushNotifications,
   savePushToken,
 } from '@/lib/notifications';
+import { chatConfigured } from '@/lib/supabase';
 import * as Network from 'expo-network';
 import * as Notifications from 'expo-notifications';
 import { usePathname, useRootNavigationState, useRouter, useSegments } from 'expo-router';
@@ -27,7 +28,7 @@ interface PendingTarget {
 
 /**
  * Hook sekali-pasang di layout root (di dalam AuthProvider):
- * 1. Registrasi otomatis setelah login: izin → token → simpan ke Firestore.
+ * 1. Registrasi otomatis setelah login: izin → token → simpan ke Supabase.
  * 2. Memperbarui token bila token perangkat berubah.
  * 3. Menangani ketukan notifikasi (foreground/background/terminated) → deep link.
  */
@@ -77,15 +78,14 @@ export function usePushNotifications(): void {
         const result = await registerForPushNotifications({ prompt });
         if (uidRef.current !== targetUid) return;
 
-        if (result?.status === 'granted') {
+        if (result?.status === 'granted' && await savePushToken(targetUid, result.token)) {
           clearRetryTimer();
           retryCountRef.current = 0;
-          await savePushToken(targetUid, result.token);
           return;
         }
 
         // Jika izin sudah granted tetapi token gagal (mis. error jaringan/DNS), jadwalkan backoff retry
-        if (result === null) {
+        if (chatConfigured && result?.status !== 'denied') {
           const permStatus = await getNotificationPermissionStatus();
           if (
             permStatus === 'granted' &&
@@ -129,14 +129,16 @@ export function usePushNotifications(): void {
     };
   }, [uid, attemptRegisterAndSave, clearRetryTimer]);
 
-  // ── 2. Token perangkat berubah → perbarui Firestore ──
+  // ── 2. Token perangkat berubah → perbarui Supabase ──
   useEffect(() => {
     if (Platform.OS === 'web' || isExpoGo || !uid) return;
     const sub = Notifications.addPushTokenListener(() => {
       const currentUid = uidRef.current;
       if (currentUid) refreshPushToken(currentUid).catch(() => {});
     });
-    return () => sub.remove();
+    return () => {
+      sub.remove();
+    };
   }, [uid]);
 
   // ── 2b. Koneksi pulih atau app kembali aktif → coba simpan token bila belum ada ──
@@ -184,7 +186,9 @@ export function usePushNotifications(): void {
     handleResponse(Notifications.getLastNotificationResponse());
     // App foreground / background
     const sub = Notifications.addNotificationResponseReceivedListener(handleResponse);
-    return () => sub.remove();
+    return () => {
+      sub.remove();
+    };
   }, [handleResponse]);
 
   // ── 4. Navigasi hanya bila router & auth siap ──
